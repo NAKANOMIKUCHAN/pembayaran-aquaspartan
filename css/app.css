@@ -80,6 +80,8 @@ html {
   color-scheme: light only;
   background-color: #ffffff;
   color: var(--text-main);
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 body {
@@ -92,6 +94,8 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 /* Scrollbar */
@@ -187,6 +191,8 @@ body {
   padding: 2px 7px;
   border-radius: var(--radius-full);
   letter-spacing: 0.8px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .brand-info p {
@@ -301,6 +307,7 @@ body {
 .main-wrapper {
   max-width: 1400px;
   width: 100%;
+  min-width: 0;
   margin: 0 auto;
   padding: 24px;
   flex: 1;
@@ -428,7 +435,54 @@ body {
   box-shadow: var(--shadow-sm);
   padding: 24px;
   margin-bottom: 24px;
+  min-width: 0;
   transition: box-shadow var(--transition-fast);
+}
+
+.card-header-actions,
+.dash-filter-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.responsive-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 24px;
+}
+
+.package-setting-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  width: 100%;
+}
+
+.package-setting-row .pkg-name-input {
+  flex: 2 1 0%;
+  min-width: 0;
+  width: 100%;
+}
+
+.package-setting-row .pkg-fee-input {
+  flex: 1 1 0%;
+  min-width: 78px;
+  width: 100%;
+}
+
+.package-setting-row .btn {
+  flex-shrink: 0;
+}
+
+.modal-box form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .card:hover {
@@ -1240,15 +1294,32 @@ body {
 
 /* Tablets & Mobile (max-width: 768px) */
 @media (max-width: 768px) {
+  .app-header {
+    position: relative;
+    top: auto;
+  }
+
   .header-container {
     flex-direction: column;
     align-items: stretch;
-    padding: 12px 16px;
-    gap: 12px;
+    padding: 12px 14px;
+    gap: 10px;
   }
 
   .brand-wrapper {
     justify-content: flex-start;
+  }
+
+  .brand-info {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .brand-info h1 {
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.96rem;
+    line-height: 1.25;
   }
 
   .header-actions {
@@ -1259,42 +1330,64 @@ body {
   }
 
   .header-actions .btn {
-    flex: 1;
-    min-width: 130px;
-    padding: 8px 12px;
+    flex: 1 1 calc(50% - 4px);
+    min-width: 120px;
+    padding: 9px 10px;
     font-size: 0.82rem;
   }
 
   .header-status-pill {
-    font-size: 0.74rem;
+    font-size: 0.72rem;
     padding: 4px 10px;
   }
 
   .app-nav {
-    top: auto;
+    position: sticky;
+    top: 0;
+    z-index: 48;
   }
 
   .nav-container {
-    padding: 0 12px;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-    -webkit-overflow-scrolling: touch;
-  }
-  .nav-container::-webkit-scrollbar {
-    display: none;
+    padding: 0 10px;
+    overflow-x: visible;
   }
 
   .nav-tabs {
-    gap: 4px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 8px 0;
+    width: 100%;
   }
 
   .nav-tab-btn {
-    padding: 8px 12px;
-    font-size: 0.8rem;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    gap: 3px;
+    padding: 8px 6px;
+    font-size: 0.72rem;
+    line-height: 1.2;
+    white-space: normal;
+    min-width: 0;
+  }
+
+  .nav-tab-btn .tab-icon {
+    font-size: 1rem;
   }
 
   .nav-quick-actions {
     display: none; /* Accessible in dashboard period bar */
+  }
+
+  .main-wrapper {
+    padding: 14px 12px;
+  }
+
+  .btn {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.3;
   }
 
   .period-bar {
@@ -1312,8 +1405,14 @@ body {
   }
 
   .period-controls input[type="month"] {
-    flex: 1;
-    min-width: 140px;
+    flex: 1 0 100%;
+    order: -1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .period-controls .btn {
+    flex: 1 1 calc(50% - 4px);
   }
 
   .stats-grid {
@@ -1331,6 +1430,27 @@ body {
     flex-direction: column;
     align-items: flex-start;
     gap: 12px;
+  }
+
+  .card-header-actions,
+  .dash-filter-group {
+    width: 100%;
+  }
+
+  .card-header-actions .btn {
+    flex: 1 1 auto;
+    min-width: 130px;
+  }
+
+  .dash-filter-group .input-control,
+  .dash-filter-group .select-control {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .responsive-two-col {
+    gap: 16px;
   }
 
   .toolbar {
@@ -1386,8 +1506,10 @@ body {
   }
 
   .modal-footer .btn {
-    flex: 1;
-    min-width: 100px;
+    flex: 1 1 auto;
+    min-width: 110px;
+    padding: 10px 12px;
+    font-size: 0.82rem;
   }
 
   /* Attendance Grid on Mobile */

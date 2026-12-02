@@ -12,7 +12,7 @@
   <title>Aqua Spartan Swimming Club — Sistem Manajemen & Pembayaran SPP</title>
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=3" />
+  <link rel="stylesheet" href="css/app.css?v=4" />
 </head>
 <body>
 
@@ -179,7 +179,7 @@
             <h2>📋 Status Pembayaran SPP Murid Bulan Ini</h2>
             <p>Pantau kelunasan tiap murid, catat pembayaran langsung atau kirim pengingat WhatsApp dengan 1-klik.</p>
           </div>
-          <div style="display:flex;align-items:center;gap:10px;">
+          <div class="dash-filter-group">
             <input type="text" id="dash-search-input" class="input-control" placeholder="Cari nama / ID murid..." onkeyup="renderDashboard()" />
             <select id="dash-filter-status" class="select-control" onchange="renderDashboard()">
               <option value="all">Semua Status</option>
@@ -223,7 +223,7 @@
               Aktif: <strong id="stat-student-active" style="color:var(--emerald-600);">0</strong> Murid
             </p>
           </div>
-          <div style="display:flex;gap:10px;">
+          <div class="card-header-actions">
             <button class="btn btn-outline" onclick="exportStudentsCSV()">
               📥 Export CSV
             </button>
@@ -287,7 +287,7 @@
               Nominal Terkumpul: <strong id="stat-payment-total" style="color:var(--emerald-600);">Rp 0</strong>
             </p>
           </div>
-          <div style="display:flex;gap:10px;">
+          <div class="card-header-actions">
             <button class="btn btn-outline" onclick="exportPaymentsCSV()">
               📥 Export CSV
             </button>
@@ -415,7 +415,7 @@
         </div>
       </div>
 
-      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));gap:24px;">
+      <div class="responsive-two-col">
         <!-- Package Breakdown Card -->
         <div class="card">
           <div class="card-header">
@@ -455,7 +455,7 @@
       <div class="card">
         <div class="card-header">
           <div class="card-title-group">
-            <h2>📑 Rincian Transaksi Pembayaran Periode <span class="active-period-label">-</span></h2>
+            <h2><span>📑 Rincian Transaksi Pembayaran Periode <span class="active-period-label">-</span></span></h2>
           </div>
         </div>
         <div class="table-responsive">
@@ -482,7 +482,7 @@
          TAB 6: PENGATURAN & BACKUP
          ====================================================================== -->
     <section id="tab-settings" class="tab-pane">
-      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(340px, 1fr));gap:24px;">
+      <div class="responsive-two-col">
         <!-- Club Profile Form -->
         <div class="card">
           <div class="card-header">
@@ -910,16 +910,16 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/qrcode.js?v=3"></script>
-  <script src="js/logo-data.js?v=3"></script>
-  <script src="js/app.js?v=3"></script>
-  <script src="js/students.js?v=3"></script>
-  <script src="js/payments.js?v=3"></script>
-  <script src="js/attendance.js?v=3"></script>
-  <script src="js/reports.js?v=3"></script>
-  <script src="js/receipt-card.js?v=3"></script>
-  <script src="js/whatsapp.js?v=3"></script>
-  <script src="js/settings.js?v=3"></script>
+  <script src="js/qrcode.js?v=4"></script>
+  <script src="js/logo-data.js?v=4"></script>
+  <script src="js/app.js?v=4"></script>
+  <script src="js/students.js?v=4"></script>
+  <script src="js/payments.js?v=4"></script>
+  <script src="js/attendance.js?v=4"></script>
+  <script src="js/reports.js?v=4"></script>
+  <script src="js/receipt-card.js?v=4"></script>
+  <script src="js/whatsapp.js?v=4"></script>
+  <script src="js/settings.js?v=4"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

@@ -81,9 +81,9 @@ function renderPackagesSettingList() {
 
   container.innerHTML = appState.packages.map((p, idx) => {
     return `
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
-        <input type="text" class="input-control" style="flex:2;" value="${p.name}" onchange="updatePackageName(${idx}, this.value)" />
-        <input type="number" class="input-control" style="flex:1;" value="${p.fee}" onchange="updatePackageFee(${idx}, this.value)" />
+      <div class="package-setting-row">
+        <input type="text" class="input-control pkg-name-input" value="${p.name}" onchange="updatePackageName(${idx}, this.value)" />
+        <input type="number" class="input-control pkg-fee-input" value="${p.fee}" onchange="updatePackageFee(${idx}, this.value)" />
         <button class="btn btn-sm btn-danger-outline" onclick="removePackage(${idx})" title="Hapus Paket">✕</button>
       </div>
     `;

@@ -161,10 +161,11 @@ function renderRevenueChart() {
   });
 
   const maxVal = Math.max(...totals, 1000000) * 1.15;
-  const padLeft = 70;
-  const padRight = 30;
+  const isCompact = width < 460;
+  const padLeft = isCompact ? 50 : 70;
+  const padRight = isCompact ? 12 : 30;
   const padTop = 30;
-  const padBottom = 45;
+  const padBottom = isCompact ? 48 : 45;
   const chartW = width - padLeft - padRight;
   const chartH = height - padTop - padBottom;
 
@@ -173,7 +174,7 @@ function renderRevenueChart() {
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 1;
   ctx.fillStyle = '#64748b';
-  ctx.font = '11px sans-serif';
+  ctx.font = isCompact ? '10px sans-serif' : '11px sans-serif';
 
   const gridSteps = 4;
   for (let g = 0; g <= gridSteps; g++) {
@@ -186,7 +187,7 @@ function renderRevenueChart() {
     ctx.stroke();
 
     ctx.textAlign = 'right';
-    ctx.fillText((yVal / 1000000).toFixed(1) + ' Jt', padLeft - 10, yPos + 4);
+    ctx.fillText((yVal / 1000000).toFixed(1) + ' Jt', padLeft - 8, yPos + 4);
   }
 
   // Draw Bars
@@ -217,17 +218,23 @@ function renderRevenueChart() {
     // Value on top of bar
     if (val > 0) {
       ctx.fillStyle = isCurrent ? '#0369a1' : '#475569';
-      ctx.font = 'bold 11px sans-serif';
+      ctx.font = isCompact ? 'bold 10px sans-serif' : 'bold 11px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText((val / 1000).toLocaleString('id-ID') + 'k', x + barWidth / 2, y - 6);
     }
 
     // Label on bottom
-    const shortLabel = formatMonthLabel(ym).split(' ')[0].slice(0, 3) + ' ' + ym.slice(2, 4);
+    const moShort = formatMonthLabel(ym).split(' ')[0].slice(0, 3);
+    const yrShort = ym.slice(2, 4);
     ctx.fillStyle = isCurrent ? '#0f172a' : '#64748b';
-    ctx.font = isCurrent ? 'bold 11px sans-serif' : '11px sans-serif';
+    ctx.font = isCurrent ? (isCompact ? 'bold 10px sans-serif' : 'bold 11px sans-serif') : (isCompact ? '10px sans-serif' : '11px sans-serif');
     ctx.textAlign = 'center';
-    ctx.fillText(shortLabel, x + barWidth / 2, height - padBottom + 18);
+    if (isCompact) {
+      ctx.fillText(moShort, x + barWidth / 2, height - padBottom + 16);
+      ctx.fillText("'" + yrShort, x + barWidth / 2, height - padBottom + 28);
+    } else {
+      ctx.fillText(moShort + ' ' + yrShort, x + barWidth / 2, height - padBottom + 18);
+    }
   });
 }
 
