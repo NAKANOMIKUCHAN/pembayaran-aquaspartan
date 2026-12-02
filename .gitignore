@@ -1,0 +1,11 @@
+# Logs & Scratch
+node_modules/
+.system_generated/
+scratch/
+*.log
+
+# Temp files
+*.tmp
+
+# Personal portfolio (exclude from Aqua Spartan repo)
+Portofolio Ghoits/

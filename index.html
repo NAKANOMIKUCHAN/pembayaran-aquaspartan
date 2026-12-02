@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#06152d" />
+  <title>Aqua Spartan Swimming Club — Sistem Manajemen & Pembayaran SPP</title>
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+
+  <!-- ========================================================================
+       TOP HEADER
+       ======================================================================== -->
+  <header class="app-header">
+    <div class="header-container">
+      <div class="brand-wrapper" onclick="switchTab('dashboard')">
+        <div class="brand-logo-frame">
+          <img src="assets/logo.png" alt="Logo" class="brand-logo-img dynamic-club-logo" />
+        </div>
+        <div class="brand-info">
+          <h1>
+            <span class="dynamic-club-name">Aqua Spartan Swimming Club</span>
+            <span class="brand-badge">PRO v2.0</span>
+          </h1>
+          <p>
+            <span>🏊 Sistem Manajemen Atlet & Pembayaran SPP</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="header-status-pill no-print">
+          <span class="status-dot"></span>
+          <span id="save-status-text">Tersimpan Otomatis</span>
+        </div>
+        <div class="header-status-pill no-print" style="font-family:monospace;font-weight:700;">
+          <span id="live-time">00:00:00</span>
+        </div>
+        <button class="btn btn-sm btn-accent no-print" onclick="openNewPaymentModal()">
+          💳 + Catat SPP
+        </button>
+        <button class="btn btn-sm btn-primary no-print" onclick="openAddStudentModal()">
+          🏊 + Murid Baru
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       NAVIGATION TABS BAR
+       ======================================================================== -->
+  <nav class="app-nav no-print">
+    <div class="nav-container">
+      <div class="nav-tabs">
+        <button class="nav-tab-btn active" data-tab="dashboard" onclick="switchTab('dashboard')">
+          <span class="tab-icon">📊</span>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-tab-btn" data-tab="students" onclick="switchTab('students')">
+          <span class="tab-icon">🏊</span>
+          <span>Data Murid / Atlet</span>
+        </button>
+        <button class="nav-tab-btn" data-tab="payments" onclick="switchTab('payments')">
+          <span class="tab-icon">💳</span>
+          <span>Pembayaran SPP</span>
+        </button>
+        <button class="nav-tab-btn" data-tab="attendance" onclick="switchTab('attendance')">
+          <span class="tab-icon">📅</span>
+          <span>Absensi Latihan</span>
+        </button>
+        <button class="nav-tab-btn" data-tab="reports" onclick="switchTab('reports')">
+          <span class="tab-icon">📈</span>
+          <span>Laporan & Keuangan</span>
+        </button>
+        <button class="nav-tab-btn" data-tab="settings" onclick="switchTab('settings')">
+          <span class="tab-icon">⚙️</span>
+          <span>Pengaturan & Backup</span>
+        </button>
+      </div>
+
+      <div class="nav-quick-actions">
+        <button class="btn btn-sm btn-outline" onclick="changePeriod(-1)" title="Bulan Sebelumnya">◀</button>
+        <span class="badge badge-package active-period-label" style="font-size:0.82rem;padding:6px 12px;">-</span>
+        <button class="btn btn-sm btn-outline" onclick="changePeriod(1)" title="Bulan Berikutnya">▶</button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ========================================================================
+       MAIN CONTENT CONTAINER
+       ======================================================================== -->
+  <main class="main-wrapper">
+
+    <!-- ======================================================================
+         TAB 1: EXECUTIVE DASHBOARD
+         ====================================================================== -->
+    <section id="tab-dashboard" class="tab-pane active">
+      <!-- Period Selector Bar -->
+      <div class="period-bar">
+        <div class="period-left">
+          <span style="font-size:1.3rem;">📅</span>
+          <div>
+            <div class="period-title">Periode Tagihan Aktif: <span class="active-period-label" style="color:#0284c7;">-</span></div>
+            <div style="font-size:0.78rem;color:var(--slate-500);">Data metrik dan status tagihan di bawah ini disesuaikan dengan periode terpilih.</div>
+          </div>
+        </div>
+        <div class="period-controls">
+          <button class="btn btn-sm btn-outline" onclick="changePeriod(-1)">◀ Bulan Lalu</button>
+          <input type="month" class="input-control active-period-picker" onchange="setPeriodMonth(this.value)" />
+          <button class="btn btn-sm btn-outline" onclick="changePeriod(1)">Bulan Depan ▶</button>
+        </div>
+      </div>
+
+      <!-- Stats Grid -->
+      <div class="stats-grid">
+        <div class="stat-card stat-blue">
+          <div class="stat-icon-wrap">🏊‍♂️</div>
+          <div class="stat-body">
+            <div class="stat-label">Total Murid Aktif</div>
+            <div class="stat-value" id="stat-total-students">0</div>
+            <div class="stat-hint">Atlet & siswa les renang terdaftar</div>
+          </div>
+        </div>
+
+        <div class="stat-card stat-green">
+          <div class="stat-icon-wrap">💰</div>
+          <div class="stat-body">
+            <div class="stat-label">Pemasukan Periode Ini</div>
+            <div class="stat-value" id="stat-month-income">Rp 0</div>
+            <div class="stat-hint" id="stat-potential-income">Target: Rp 0</div>
+          </div>
+        </div>
+
+        <div class="stat-card stat-amber">
+          <div class="stat-icon-wrap">✓</div>
+          <div class="stat-body">
+            <div class="stat-label">Sudah Bayar (Lunas)</div>
+            <div class="stat-value" id="stat-paid-count">0 Murid</div>
+            <div class="stat-hint">Iuran periode ini terbayar</div>
+          </div>
+        </div>
+
+        <div class="stat-card stat-red">
+          <div class="stat-icon-wrap">⚠️</div>
+          <div class="stat-body">
+            <div class="stat-label">Tunggakan / Belum Bayar</div>
+            <div class="stat-value" id="stat-unpaid-count">0 Murid</div>
+            <div class="stat-hint">Belum melakukan pembayaran</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collection Rate Progress Bar Card -->
+      <div class="card" style="padding:18px 24px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <div>
+            <strong style="color:var(--navy-950);">Tingkat Kelunasan SPP Bulan Ini</strong>
+            <span style="font-size:0.8rem;color:var(--slate-500);margin-left:8px;">(Persentase Murid yang Telah Melunasi SPP)</span>
+          </div>
+          <strong id="stat-collection-rate" style="font-size:1.15rem;color:#0284c7;">0%</strong>
+        </div>
+        <div style="width:100%;height:10px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+          <div id="stat-collection-bar" style="width:0%;height:100%;background:linear-gradient(90deg, #0284c7, #10b981);transition:width 0.4s ease;"></div>
+        </div>
+      </div>
+
+      <!-- Quick Billing Status Table -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>📋 Status Pembayaran SPP Murid Bulan Ini</h2>
+            <p>Pantau kelunasan tiap murid, catat pembayaran langsung atau kirim pengingat WhatsApp dengan 1-klik.</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <input type="text" id="dash-search-input" class="input-control" placeholder="Cari nama / ID murid..." onkeyup="renderDashboard()" />
+            <select id="dash-filter-status" class="select-control" onchange="renderDashboard()">
+              <option value="all">Semua Status</option>
+              <option value="unpaid">Belum Bayar (Tunggakan)</option>
+              <option value="paid">Sudah Lunas</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Nama Murid & Kontak</th>
+                <th>Paket Les</th>
+                <th>Jadwal</th>
+                <th>Tarif SPP</th>
+                <th>Status SPP</th>
+                <th style="min-width:180px;">Aksi Cepat</th>
+              </tr>
+            </thead>
+            <tbody id="dashboard-billing-tbody">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         TAB 2: DATA MURID / ATLET
+         ====================================================================== -->
+    <section id="tab-students" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>🏊 Data Murid & Atlet Renang</h2>
+            <p>
+              Total: <strong id="stat-student-count">0</strong> Murid |
+              Aktif: <strong id="stat-student-active" style="color:var(--emerald-600);">0</strong> Murid
+            </p>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <button class="btn btn-outline" onclick="exportStudentsCSV()">
+              📥 Export CSV
+            </button>
+            <button class="btn btn-primary" onclick="openAddStudentModal()">
+              🏊 + Tambah Murid Baru
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter Toolbar -->
+        <div class="toolbar">
+          <div class="toolbar-search">
+            <span class="search-icon">🔍</span>
+            <input type="text" id="search-student-input" placeholder="Cari ID, Nama Murid, Orang Tua, No. HP..." onkeyup="renderStudents()" />
+          </div>
+          <div class="toolbar-filters">
+            <select id="filter-student-pkg" class="select-control" onchange="renderStudents()">
+              <option value="all">Semua Paket Les</option>
+            </select>
+            <select id="filter-student-status" class="select-control" onchange="renderStudents()">
+              <option value="all">Semua Status</option>
+              <option value="Aktif">Aktif</option>
+              <option value="Cuti">Cuti</option>
+              <option value="Nonaktif">Nonaktif</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Nama Murid</th>
+                <th>Orang Tua / Kontak</th>
+                <th>Paket & Jadwal</th>
+                <th>Tarif SPP</th>
+                <th>Status</th>
+                <th>Iuran Bulan Ini</th>
+                <th style="min-width:240px;">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="students-tbody">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         TAB 3: PEMBAYARAN SPP
+         ====================================================================== -->
+    <section id="tab-payments" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>💳 Riwayat Pembayaran SPP</h2>
+            <p>
+              Total Transaksi: <strong id="stat-payment-count">0</strong> |
+              Nominal Terkumpul: <strong id="stat-payment-total" style="color:var(--emerald-600);">Rp 0</strong>
+            </p>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <button class="btn btn-outline" onclick="exportPaymentsCSV()">
+              📥 Export CSV
+            </button>
+            <button class="btn btn-accent" onclick="openNewPaymentModal()">
+              💳 + Catat Pembayaran Baru
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter Toolbar -->
+        <div class="toolbar">
+          <div class="toolbar-search">
+            <span class="search-icon">🔍</span>
+            <input type="text" id="search-payment-input" placeholder="Cari No. Kuitansi, Nama Murid, Catatan..." onkeyup="renderPayments()" />
+          </div>
+          <div class="toolbar-filters">
+            <select id="filter-payment-month" class="select-control" onchange="renderPayments()">
+              <option value="all">Semua Bulan Tagihan</option>
+              <option value="2026-11">November 2026</option>
+              <option value="2026-12">Desember 2026</option>
+              <option value="2027-01">Januari 2027</option>
+            </select>
+            <select id="filter-payment-method" class="select-control" onchange="renderPayments()">
+              <option value="all">Semua Metode Bayar</option>
+              <option value="Tunai">Tunai / Cash</option>
+              <option value="Transfer Bank BCA">Transfer Bank BCA</option>
+              <option value="Transfer Bank Mandiri">Transfer Bank Mandiri</option>
+              <option value="Transfer Bank BRI">Transfer Bank BRI</option>
+              <option value="QRIS">QRIS</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>No. Kuitansi</th>
+                <th>Tanggal & Periode</th>
+                <th>Murid & Paket</th>
+                <th>Nominal</th>
+                <th>Metode</th>
+                <th>Catatan</th>
+                <th>Status</th>
+                <th style="min-width:200px;">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="payments-tbody">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         TAB 4: ABSENSI LATIHAN
+         ====================================================================== -->
+    <section id="tab-attendance" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>📅 Presensi & Kehadiran Sesi Latihan</h2>
+            <p>Catat kehadiran atlet di setiap jadwal latihan kolam renang secara cepat.</p>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <button class="btn btn-success" onclick="markAllPresent()">
+              ✓ Tandai Semua Hadir
+            </button>
+          </div>
+        </div>
+
+        <!-- Attendance Toolbar Controls -->
+        <div class="period-bar" style="margin-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+            <div>
+              <label class="form-label">Tanggal Latihan:</label>
+              <input type="date" id="att-date-input" class="input-control" onchange="onAttendanceFilterChange()" />
+            </div>
+            <div>
+              <label class="form-label">Sesi Jam Latihan:</label>
+              <select id="att-session-select" class="select-control" onchange="onAttendanceFilterChange()">
+                <option value="Pagi 07.00">Pagi 07.00 - 08.30</option>
+                <option value="Pagi 08.30">Pagi 08.30 - 10.00</option>
+                <option value="Sore 15.30">Sore 15.30 - 17.00</option>
+                <option value="Sore 16.00" selected>Sore 16.00 - 17.30</option>
+                <option value="Malam 18.30">Malam 18.30 - 20.00</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Quick Summary Counter -->
+          <div style="display:flex;gap:12px;font-size:0.85rem;font-weight:700;">
+            <span style="color:var(--emerald-600);">Hadir: <span id="att-stat-hadir">0</span></span>
+            <span style="color:var(--amber-600);">Izin: <span id="att-stat-izin">0</span></span>
+            <span style="color:#0284c7;">Sakit: <span id="att-stat-sakit">0</span></span>
+            <span style="color:var(--red-600);">Alpa: <span id="att-stat-alpa">0</span></span>
+          </div>
+        </div>
+
+        <!-- Attendance Cards Grid -->
+        <div id="attendance-cards-container" class="attendance-grid">
+          <!-- Rendered via JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         TAB 5: LAPORAN & KEUANGAN
+         ====================================================================== -->
+    <section id="tab-reports" class="tab-pane">
+      <!-- 6 Month Chart Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>📈 Tren Pemasukan SPP (6 Bulan Terakhir)</h2>
+            <p>Visualisasi grafik pendapatan iuran renang secara berkala.</p>
+          </div>
+          <button class="btn btn-outline" onclick="window.print()">
+            🖨️ Cetak Laporan
+          </button>
+        </div>
+        <div style="width:100%;overflow-x:auto;">
+          <canvas id="revenue-chart-canvas" height="280"></canvas>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));gap:24px;">
+        <!-- Package Breakdown Card -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2>🏊 Rincian Pendapatan per Paket</h2>
+              <p>Distribusi jumlah murid aktif dan total iuran</p>
+            </div>
+          </div>
+          <div id="package-breakdown-list">
+            <!-- Rendered via JS -->
+          </div>
+        </div>
+
+        <!-- Export Center Card -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2>📥 Pusat Export Laporan</h2>
+              <p>Unduh data resmi untuk kebutuhan pembukuan & Excel</p>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <button class="btn btn-outline" style="justify-content:flex-start;padding:14px;" onclick="exportMonthlyBillingCSV()">
+              📊 Download Rekap SPP Bulan Ini (CSV Excel)
+            </button>
+            <button class="btn btn-outline" style="justify-content:flex-start;padding:14px;" onclick="exportPaymentsCSV()">
+              🧾 Download Semua Riwayat Transaksi Pembayaran (CSV)
+            </button>
+            <button class="btn btn-outline" style="justify-content:flex-start;padding:14px;" onclick="exportStudentsCSV()">
+              🏊 Download Master Data Murid / Atlet (CSV)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Monthly Detailed Transactions Table -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>📑 Rincian Transaksi Pembayaran Periode <span class="active-period-label">-</span></h2>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>No. Kuitansi</th>
+                <th>Tanggal</th>
+                <th>Nama Murid</th>
+                <th>Metode</th>
+                <th>Nominal</th>
+              </tr>
+            </thead>
+            <tbody id="report-monthly-tbody">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         TAB 6: PENGATURAN & BACKUP
+         ====================================================================== -->
+    <section id="tab-settings" class="tab-pane">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(340px, 1fr));gap:24px;">
+        <!-- Club Profile Form -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2>🏢 Profil Klub Renang</h2>
+              <p>Identitas klub yang tercantum pada kuitansi dan pesan WA</p>
+            </div>
+          </div>
+
+          <form onsubmit="handleSaveSettings(event)" style="display:flex;flex-direction:column;gap:14px;">
+            <div class="form-group">
+              <label class="form-label">Nama Klub Renang:</label>
+              <input type="text" id="set-club-name" class="input-control" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Alamat Kolam Renang / Sekretariat:</label>
+              <input type="text" id="set-club-address" class="input-control" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Nomor WhatsApp Resmi Admin:</label>
+              <input type="text" id="set-club-phone" class="input-control" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Nama Admin / Kasir (Penandatangan Kuitansi):</label>
+              <input type="text" id="set-admin-name" class="input-control" />
+            </div>
+
+            <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;" />
+            <div style="font-weight:700;color:var(--navy-900);margin-bottom:-6px;">Rekening Bank Resmi untuk Pembayaran:</div>
+
+            <div class="form-group">
+              <label class="form-label">Rekening Bank BCA:</label>
+              <input type="text" id="set-bank-bca" class="input-control" placeholder="Contoh: 123-456-7890 a.n Aqua Spartan" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Rekening Bank Mandiri:</label>
+              <input type="text" id="set-bank-mandiri" class="input-control" placeholder="Contoh: 123-00-9876543-2 a.n Aqua Spartan" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Rekening Bank BRI:</label>
+              <input type="text" id="set-bank-bri" class="input-control" placeholder="Contoh: 0012-01-002345-50-1 a.n Aqua Spartan" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Keterangan QRIS / E-Wallet:</label>
+              <input type="text" id="set-qris-info" class="input-control" placeholder="Contoh: QRIS Tersedia di Meja Kasir" />
+            </div>
+
+            <button type="submit" class="btn btn-primary" style="margin-top:10px;">
+              💾 Simpan Profil & Rekening
+            </button>
+          </form>
+        </div>
+
+        <!-- Logo & Package Management -->
+        <div style="display:flex;flex-direction:column;gap:24px;">
+          <!-- Logo Settings -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2>🖼️ Logo Resmi Klub</h2>
+                <p>Dipakai pada Kuitansi Resmi dan Kartu Anggota Digital</p>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:18px;">
+              <div style="width:84px;height:84px;border-radius:12px;border:2px solid #38bdf8;padding:4px;background:#fff;display:flex;align-items:center;justify-content:center;">
+                <img id="settings-logo-preview" src="assets/logo.png" style="width:100%;height:100%;object-fit:contain;" />
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <label class="btn btn-sm btn-outline" style="cursor:pointer;">
+                  📁 Ganti Logo Baru
+                  <input type="file" accept="image/*" style="display:none;" onchange="handleCustomLogoUpload(event)" />
+                </label>
+                <button class="btn btn-sm btn-outline" onclick="resetOfficialLogo()">
+                  🔄 Reset ke Logo Bawaan
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Packages & Default Fees -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2>🏊 Manajemen Paket Les & Tarif SPP</h2>
+                <p>Sesuaikan nama paket renang dan biaya standar bulanan</p>
+              </div>
+              <button class="btn btn-sm btn-outline" onclick="addNewPackageSetting()">
+                + Tambah Paket
+              </button>
+            </div>
+            <div id="settings-packages-container">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+
+          <!-- Database Backup & Restore -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2>💾 Cadangan & Pemulihan Data (Database)</h2>
+                <p>Simpan data secara aman ke file komputer Anda</p>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <button class="btn btn-success" onclick="backupDatabaseJSON()">
+                📥 Download Backup Database Lengkap (.json)
+              </button>
+              <label class="btn btn-outline" style="cursor:pointer;">
+                🔄 Pulihkan (Restore) Database dari File JSON
+                <input type="file" accept=".json" style="display:none;" onchange="restoreDatabaseJSON(event)" />
+              </label>
+              <button class="btn btn-danger-outline" onclick="resetToDefaultData()" style="margin-top:8px;">
+                ⚠️ Reset Seluruh Data ke Contoh Awal
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ========================================================================
+       MODAL 1: ADD / EDIT STUDENT
+       ======================================================================== -->
+  <div id="student-modal" class="modal-backdrop">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 id="student-modal-title">🏊 Tambah Murid / Atlet Baru</h3>
+        <button class="modal-close-btn" onclick="closeModal('student-modal')">✕</button>
+      </div>
+      <form id="student-form" onsubmit="handleSaveStudent(event)">
+        <div class="modal-body">
+          <input type="hidden" id="student-edit-id" />
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label">No. Induk / ID Murid *</label>
+              <input type="text" id="input-student-id" class="input-control" placeholder="Contoh: AS-001" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Nama Lengkap Murid *</label>
+              <input type="text" id="input-student-name" class="input-control" placeholder="Nama lengkap atlet..." required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Jenis Kelamin</label>
+              <select id="input-student-gender" class="select-control">
+                <option value="Laki-laki">Laki-laki</option>
+                <option value="Perempuan">Perempuan</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tanggal Lahir</label>
+              <input type="date" id="input-student-birthdate" class="input-control" onchange="onBirthDateChange()" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Usia</label>
+              <input type="text" id="input-student-age" class="input-control" placeholder="Contoh: 10 Tahun" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Nama Orang Tua / Wali</label>
+              <input type="text" id="input-student-parent" class="input-control" placeholder="Contoh: Bpk. Bambang" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">No. WhatsApp / HP</label>
+              <input type="text" id="input-student-phone" class="input-control" placeholder="Contoh: 081234567890" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Pilihan Paket Les Renang *</label>
+              <select id="input-student-pkg" class="select-control" onchange="onPackageChange()" required>
+                <!-- Populated via JS -->
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Jadwal Latihan</label>
+              <input type="text" id="input-student-schedule" class="input-control" placeholder="Contoh: Selasa & Kamis 16.00" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tarif SPP Bulanan (Rp) *</label>
+              <input type="number" id="input-student-fee" class="input-control" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Status Keanggotaan</label>
+              <select id="input-student-status" class="select-control">
+                <option value="Aktif">Aktif</option>
+                <option value="Cuti">Cuti</option>
+                <option value="Nonaktif">Nonaktif</option>
+              </select>
+            </div>
+            <div class="form-group col-span-2">
+              <label class="form-label">Catatan Tambahan (Kesehatan / Level / Target)</label>
+              <input type="text" id="input-student-notes" class="input-control" placeholder="Contoh: Alergi kaporit, persiapan lomba gaya dada..." />
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('student-modal')">Batal</button>
+          <button type="submit" class="btn btn-primary">💾 Simpan Data Murid</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL 2: ADD PAYMENT
+       ======================================================================== -->
+  <div id="payment-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>💳 Catat Pembayaran SPP</h3>
+        <button class="modal-close-btn" onclick="closeModal('payment-modal')">✕</button>
+      </div>
+      <form id="payment-form" onsubmit="handleSavePayment(event)">
+        <div class="modal-body">
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label">No. Kuitansi / Invoice *</label>
+              <input type="text" id="input-payment-id" class="input-control" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tanggal Pembayaran *</label>
+              <input type="date" id="input-payment-date" class="input-control" required />
+            </div>
+            <div class="form-group col-span-2">
+              <label class="form-label">Pilih Murid / Atlet *</label>
+              <select id="input-payment-student" class="select-control" onchange="onPaymentStudentChange()" required>
+                <!-- Populated via JS -->
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Bulan Tagihan SPP *</label>
+              <input type="month" id="input-payment-month" class="input-control" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Nominal Pembayaran (Rp) *</label>
+              <input type="number" id="input-payment-amount" class="input-control" required />
+            </div>
+            <div class="form-group col-span-2">
+              <label class="form-label">Metode Pembayaran</label>
+              <select id="input-payment-method" class="select-control">
+                <option value="Tunai">Tunai / Cash</option>
+                <option value="Transfer Bank BCA">Transfer Bank BCA</option>
+                <option value="Transfer Bank Mandiri">Transfer Bank Mandiri</option>
+                <option value="Transfer Bank BRI">Transfer Bank BRI</option>
+                <option value="QRIS">QRIS Kasir</option>
+              </select>
+            </div>
+            <div class="form-group col-span-2">
+              <label class="form-label">Catatan Transaksi</label>
+              <input type="text" id="input-payment-note" class="input-control" placeholder="Contoh: SPP Bulanan Lunas" />
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('payment-modal')">Batal</button>
+          <button type="submit" class="btn btn-accent">💾 Simpan Pembayaran</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL 3: OFFICIAL RECEIPT (KUITANSI RESMI)
+       ======================================================================== -->
+  <div id="receipt-modal" class="modal-backdrop">
+    <div class="modal-box modal-lg">
+      <div class="modal-header no-print">
+        <h3>📄 Kuitansi Pembayaran Resmi</h3>
+        <button class="modal-close-btn" onclick="closeModal('receipt-modal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="receipt-container">
+          <div class="receipt-watermark">
+            <img src="assets/logo.png" class="dynamic-club-logo" alt="Watermark" />
+          </div>
+
+          <!-- Header -->
+          <div class="receipt-head">
+            <div style="display:flex;align-items:center;gap:14px;">
+              <img src="assets/logo.png" class="receipt-brand-logo dynamic-club-logo" alt="Logo" />
+              <div class="receipt-club-meta">
+                <h2 id="rec-club-name">AQUA SPARTAN SWIMMING CLUB</h2>
+                <p id="rec-club-address">Kolam Renang Utama Aqua Spartan</p>
+                <p>Telp / WA: <span id="rec-club-phone">0812-0000-0000</span></p>
+              </div>
+            </div>
+            <div class="receipt-inv-badge">
+              <div style="font-size:0.75rem;font-weight:700;color:var(--slate-500);text-transform:uppercase;">No. Kuitansi</div>
+              <div id="rec-id" class="inv-no">INV-2026-001</div>
+              <div id="rec-date" style="font-size:0.78rem;color:var(--slate-600);margin-top:2px;">-</div>
+            </div>
+          </div>
+
+          <!-- Details Table -->
+          <table class="receipt-table">
+            <tr>
+              <td class="field-name">Telah Diterima Dari</td>
+              <td class="field-colon">:</td>
+              <td id="rec-student-name" class="field-val">-</td>
+            </tr>
+            <tr>
+              <td class="field-name">No. Induk / Paket</td>
+              <td class="field-colon">:</td>
+              <td id="rec-student-id" class="field-val">-</td>
+            </tr>
+            <tr>
+              <td class="field-name">Orang Tua / Kontak</td>
+              <td class="field-colon">:</td>
+              <td id="rec-student-parent" class="field-val">-</td>
+            </tr>
+            <tr>
+              <td class="field-name">Untuk Pembayaran</td>
+              <td class="field-colon">:</td>
+              <td class="field-val">Iuran SPP Les Renang Bulan <strong id="rec-month" style="color:#0284c7;">-</strong></td>
+            </tr>
+            <tr>
+              <td class="field-name">Metode Pembayaran</td>
+              <td class="field-colon">:</td>
+              <td id="rec-method" class="field-val">-</td>
+            </tr>
+            <tr>
+              <td class="field-name">Keterangan / Catatan</td>
+              <td class="field-colon">:</td>
+              <td id="rec-note" class="field-val">-</td>
+            </tr>
+          </table>
+
+          <!-- Total Amount Box -->
+          <div class="receipt-total-box">
+            <div>
+              <div style="font-size:0.8rem;font-weight:700;color:var(--emerald-600);text-transform:uppercase;">Jumlah Pembayaran:</div>
+              <div id="rec-amount" style="font-size:1.6rem;font-weight:900;color:#065f46;">Rp 0</div>
+              <div style="font-size:0.78rem;font-style:italic;color:#047857;margin-top:2px;">Terbilang: <span id="rec-terbilang">-</span></div>
+            </div>
+            <div>
+              <span class="stamp-badge">LUNAS</span>
+            </div>
+          </div>
+
+          <!-- Footer Signatures -->
+          <div class="receipt-signatures">
+            <div class="qr-verification-box">
+              <div class="qr-canvas-holder">
+                <canvas id="receipt-qr-canvas" width="84" height="84"></canvas>
+              </div>
+              <div style="font-size:0.75rem;color:var(--slate-500);">
+                <div><strong>Verifikasi Digital</strong></div>
+                <div>Scan QR untuk cek keabsahan</div>
+                <div>kuitansi pembayaran ini</div>
+              </div>
+            </div>
+
+            <div style="text-align:center;">
+              <div style="font-size:0.8rem;color:var(--slate-600);">Petugas / Kasir Klub,</div>
+              <div style="height:48px;"></div>
+              <div id="rec-admin-name" style="font-size:0.9rem;font-weight:800;color:var(--navy-950);border-top:1px solid #94a3b8;padding-top:4px;">
+                Admin Klub
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer no-print">
+        <button class="btn btn-outline" onclick="closeModal('receipt-modal')">Tutup</button>
+        <button class="btn btn-outline" onclick="printReceipt()">🖨️ Cetak Kuitansi</button>
+        <button class="btn btn-success" onclick="downloadReceiptPNG()">📥 Download Kuitansi HD (PNG)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL 4: DIGITAL MEMBER CARD (KARTU ANGGOTA)
+       ======================================================================== -->
+  <div id="card-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header no-print">
+        <h3>🪪 Kartu Anggota Digital Atlet</h3>
+        <button class="modal-close-btn" onclick="closeModal('card-modal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="member-card-wrapper">
+          <!-- Top -->
+          <div class="card-top">
+            <div class="card-logo-area">
+              <img src="assets/logo.png" class="dynamic-club-logo" alt="Logo" />
+              <div>
+                <div class="card-athletic-badge">OFFICIAL ATHLETIC MEMBER</div>
+                <div id="mc-club-name" class="card-club-title">AQUA SPARTAN SWIMMING CLUB</div>
+              </div>
+            </div>
+            <div class="badge badge-package" style="background:rgba(56,189,248,0.25);color:#fff;border:1px solid #38bdf8;">
+              SWIMMER
+            </div>
+          </div>
+
+          <!-- Body -->
+          <div class="card-content-grid">
+            <div class="card-student-meta">
+              <div id="mc-id" class="card-student-id">AS-001</div>
+              <h3 id="mc-name">NAMA LENGKAP ATLET</h3>
+              <div id="mc-pkg" class="badge" style="background:#f59e0b;color:#fff;margin-top:4px;">PEMULA</div>
+
+              <div class="card-details-list">
+                <div>Wali: <strong id="mc-parent" style="color:#fff;">-</strong></div>
+                <div>Jadwal: <strong id="mc-schedule" style="color:#fff;">-</strong></div>
+              </div>
+            </div>
+
+            <!-- QR Code -->
+            <div class="card-qr-box">
+              <canvas id="card-qr-canvas" width="90" height="90"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer no-print">
+        <button class="btn btn-outline" onclick="closeModal('card-modal')">Tutup</button>
+        <button class="btn btn-accent" onclick="downloadMemberCardPNG()">📥 Download Kartu HD (PNG)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- ========================================================================
+       JAVASCRIPT MODULES
+       ======================================================================== -->
+  <script src="js/qrcode.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/students.js"></script>
+  <script src="js/payments.js"></script>
+  <script src="js/attendance.js"></script>
+  <script src="js/reports.js"></script>
+  <script src="js/receipt-card.js"></script>
+  <script src="js/whatsapp.js"></script>
+  <script src="js/settings.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

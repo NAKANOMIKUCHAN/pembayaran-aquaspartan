@@ -1,0 +1,17 @@
+{
+  "name": "aqua-spartan-swimming-club",
+  "version": "2.0.0",
+  "description": "Sistem Manajemen Atlet, Presensi Latihan & Pembayaran SPP Renang",
+  "main": "index.html",
+  "scripts": {
+    "start": "cmd /c Buka_Aplikasi.bat"
+  },
+  "keywords": [
+    "swimming-club",
+    "pembayaran-spp",
+    "aqua-spartan",
+    "absensi-renang"
+  ],
+  "author": "Aqua Spartan Management",
+  "license": "MIT"
+}

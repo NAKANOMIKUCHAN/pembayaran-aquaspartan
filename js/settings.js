@@ -1,0 +1,223 @@
+/**
+ * Aqua Spartan Swimming Club - Settings & Database Backup Module
+ */
+
+function renderSettings() {
+  applyClubSettingsUI();
+
+  const s = appState.settings;
+  const setEl = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val || '';
+  };
+
+  setEl('set-club-name', s.clubName);
+  setEl('set-club-address', s.address);
+  setEl('set-club-phone', s.phone);
+  setEl('set-admin-name', s.adminName);
+  setEl('set-bank-bca', s.bankBCA);
+  setEl('set-bank-mandiri', s.bankMandiri);
+  setEl('set-bank-bri', s.bankBRI);
+  setEl('set-qris-info', s.qrisInfo);
+
+  // Logo Preview
+  const logoPreview = document.getElementById('settings-logo-preview');
+  if (logoPreview) logoPreview.src = s.logo || 'assets/logo.png';
+
+  // Render packages list
+  renderPackagesSettingList();
+}
+
+function applyClubSettingsUI() {
+  const s = appState.settings;
+  const nameEls = document.querySelectorAll('.dynamic-club-name');
+  nameEls.forEach(el => el.textContent = s.clubName);
+
+  const logoEls = document.querySelectorAll('.dynamic-club-logo');
+  logoEls.forEach(img => img.src = s.logo || 'assets/logo.png');
+
+  // Update Package Selects in forms
+  updatePackageSelectOptions();
+}
+
+function updatePackageSelectOptions() {
+  const selects = [
+    document.getElementById('input-student-pkg'),
+    document.getElementById('filter-student-pkg')
+  ];
+
+  selects.forEach(sel => {
+    if (!sel) return;
+    const isFilter = sel.id.startsWith('filter');
+    const currVal = sel.value;
+
+    let html = isFilter ? '<option value="all">Semua Paket Les</option>' : '';
+    html += appState.packages.map(p => {
+      return `<option value="${p.name}">${p.name} (${formatRupiah(p.fee)})</option>`;
+    }).join('');
+
+    sel.innerHTML = html;
+    if (currVal) sel.value = currVal;
+  });
+}
+
+function renderPackagesSettingList() {
+  const container = document.getElementById('settings-packages-container');
+  if (!container) return;
+
+  container.innerHTML = appState.packages.map((p, idx) => {
+    return `
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+        <input type="text" class="input-control" style="flex:2;" value="${p.name}" onchange="updatePackageName(${idx}, this.value)" />
+        <input type="number" class="input-control" style="flex:1;" value="${p.fee}" onchange="updatePackageFee(${idx}, this.value)" />
+        <button class="btn btn-sm btn-danger-outline" onclick="removePackage(${idx})" title="Hapus Paket">✕</button>
+      </div>
+    `;
+  }).join('');
+}
+
+function updatePackageName(idx, newName) {
+  if (appState.packages[idx]) {
+    appState.packages[idx].name = newName.trim();
+    saveState();
+    updatePackageSelectOptions();
+  }
+}
+
+function updatePackageFee(idx, newFee) {
+  if (appState.packages[idx]) {
+    appState.packages[idx].fee = parseInt(newFee, 10) || 0;
+    saveState();
+    updatePackageSelectOptions();
+  }
+}
+
+function addNewPackageSetting() {
+  const name = prompt("Masukkan nama paket baru (contoh: Master Dewasa):");
+  if (!name || !name.trim()) return;
+  const feeStr = prompt("Masukkan tarif SPP bulanan default (contoh: 450000):", "400000");
+  const fee = parseInt(feeStr, 10) || 0;
+
+  appState.packages.push({ name: name.trim(), fee });
+  saveState();
+  renderPackagesSettingList();
+  updatePackageSelectOptions();
+  showToast(`Paket "${name}" berhasil ditambahkan!`, "success");
+}
+
+function removePackage(idx) {
+  if (appState.packages.length <= 1) {
+    showToast("Minimal harus ada 1 paket renang!", "error");
+    return;
+  }
+  const p = appState.packages[idx];
+  if (confirm(`Hapus paket "${p.name}"?`)) {
+    appState.packages.splice(idx, 1);
+    saveState();
+    renderPackagesSettingList();
+    updatePackageSelectOptions();
+  }
+}
+
+function handleSaveSettings(event) {
+  event.preventDefault();
+
+  appState.settings.clubName = document.getElementById('set-club-name').value.trim() || "Aqua Spartan Swimming Club";
+  appState.settings.address = document.getElementById('set-club-address').value.trim();
+  appState.settings.phone = document.getElementById('set-club-phone').value.trim();
+  appState.settings.adminName = document.getElementById('set-admin-name').value.trim();
+  appState.settings.bankBCA = document.getElementById('set-bank-bca').value.trim();
+  appState.settings.bankMandiri = document.getElementById('set-bank-mandiri').value.trim();
+  appState.settings.bankBRI = document.getElementById('set-bank-bri').value.trim();
+  appState.settings.qrisInfo = document.getElementById('set-qris-info').value.trim();
+
+  saveState();
+  applyClubSettingsUI();
+  showToast("Pengaturan Klub & Rekening berhasil disimpan!", "success");
+}
+
+// LOGO HANDLERS
+function handleCustomLogoUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    appState.settings.logo = e.target.result;
+    saveState();
+    applyClubSettingsUI();
+    const preview = document.getElementById('settings-logo-preview');
+    if (preview) preview.src = e.target.result;
+    showToast("Logo baru berhasil diupload!", "success");
+  };
+  reader.readAsDataURL(file);
+}
+
+function resetOfficialLogo() {
+  if (confirm("Kembalikan logo ke Logo Resmi Aqua Spartan?")) {
+    appState.settings.logo = "assets/logo.png";
+    saveState();
+    applyClubSettingsUI();
+    const preview = document.getElementById('settings-logo-preview');
+    if (preview) preview.src = "assets/logo.png";
+    showToast("Logo berhasil direset ke Logo Resmi!", "info");
+  }
+}
+
+// BACKUP & RESTORE JSON
+function backupDatabaseJSON() {
+  const jsonStr = JSON.stringify(appState, null, 2);
+  const blob = new Blob([jsonStr], { type: 'application/json' });
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(blob);
+  link.setAttribute("href", url);
+  link.setAttribute("download", `Backup_Aqua_Spartan_${new Date().toISOString().slice(0, 10)}.json`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  showToast("Backup database JSON berhasil diunduh!", "success");
+}
+
+function restoreDatabaseJSON(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!data.students || !data.payments) {
+        throw new Error("Format file JSON tidak sesuai skema database!");
+      }
+      if (confirm("Perhatian: Memulihkan backup akan menimpa seluruh data yang ada saat ini.\nLanjutkan proses restore?")) {
+        appState = data;
+        saveState();
+        renderSettings();
+        renderDashboard();
+        renderStudents();
+        renderPayments();
+        renderAttendance();
+        renderReports();
+        showToast("Database berhasil dipulihkan secara penuh!", "success");
+      }
+    } catch (err) {
+      alert("Gagal membaca file JSON: " + err.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+function resetToDefaultData() {
+  if (confirm("⚠️ PERINGATAN: Apakah Anda yakin ingin mereset seluruh data kembali ke contoh bawaan awal? Semua perubahan data Anda akan dihapus.")) {
+    localStorage.removeItem(APP_STORAGE_KEY);
+    appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+    saveState();
+    renderSettings();
+    renderDashboard();
+    renderStudents();
+    renderPayments();
+    renderAttendance();
+    renderReports();
+    showToast("Data telah direset ke contoh bawaan.", "info");
+  }
+}
