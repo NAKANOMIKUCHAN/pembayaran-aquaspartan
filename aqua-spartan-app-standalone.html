@@ -2921,7 +2921,7 @@ body {
  */
 
 // Global App State
-const APP_STORAGE_KEY = 'AQUA_SPARTAN_DB_v2';
+const APP_STORAGE_KEY = 'AQUA_SPARTAN_DB_v3';
 
 function getCurrentYearMonth() {
   const d = new Date();
@@ -2951,114 +2951,9 @@ const DEFAULT_STATE = {
     { name: "Dewasa", fee: 450000 },
     { name: "Balita / Baby Swim", fee: 350000 }
   ],
-  students: [
-    {
-      id: "AS-001",
-      name: "Raka Pratama",
-      gender: "Laki-laki",
-      birthDate: "2017-04-12",
-      age: "9 Tahun",
-      parent: "Bpk. Hendra",
-      phone: "081234567801",
-      pkg: "Pemula",
-      schedule: "Selasa & Kamis 16.00",
-      fee: 300000,
-      status: "Aktif",
-      notes: "Fokus melatih pernapasan gaya dada & gaya bebas dasar"
-    },
-    {
-      id: "AS-002",
-      name: "Nadia Putri",
-      gender: "Perempuan",
-      birthDate: "2015-08-20",
-      age: "11 Tahun",
-      parent: "Ibu Sari",
-      phone: "081234567802",
-      pkg: "Menengah",
-      schedule: "Rabu & Jumat 16.00",
-      fee: 400000,
-      status: "Aktif",
-      notes: "Penyempurnaan gaya punggung dan teknik loncat"
-    },
-    {
-      id: "AS-003",
-      name: "Alvaro Wijaya",
-      gender: "Laki-laki",
-      birthDate: "2013-02-15",
-      age: "13 Tahun",
-      parent: "Bpk. Anton",
-      phone: "081234567803",
-      pkg: "Prestasi / Atlet",
-      schedule: "Senin, Rabu, Sabtu 15.30",
-      fee: 550000,
-      status: "Aktif",
-      notes: "Target persiapan Kejurda renang 100m gaya kupu-kupu"
-    },
-    {
-      id: "AS-004",
-      name: "Kayla Azzahra",
-      gender: "Perempuan",
-      birthDate: "2019-10-05",
-      age: "7 Tahun",
-      parent: "Ibu Maya",
-      phone: "081234567804",
-      pkg: "Pemula",
-      schedule: "Selasa & Kamis 16.00",
-      fee: 300000,
-      status: "Aktif",
-      notes: "Adaptasi air dan meluncur mandiri"
-    },
-    {
-      id: "AS-005",
-      name: "Kevin Sanjaya",
-      gender: "Laki-laki",
-      birthDate: "2011-06-25",
-      age: "15 Tahun",
-      parent: "Bpk. Gunawan",
-      phone: "081234567805",
-      pkg: "Privat",
-      schedule: "Sabtu & Minggu 08.00",
-      fee: 750000,
-      status: "Aktif",
-      notes: "Sesi privat pembentukan fisik dan stamina renang cepat"
-    }
-  ],
-  payments: [
-    {
-      id: "INV-2026-001",
-      studentId: "AS-001",
-      month: getCurrentYearMonth(),
-      date: new Date().toISOString().slice(0, 10),
-      amount: 300000,
-      method: "Transfer Bank BCA",
-      note: "SPP Bulanan Lunas",
-      createdAt: Date.now()
-    },
-    {
-      id: "INV-2026-002",
-      studentId: "AS-002",
-      month: getCurrentYearMonth(),
-      date: new Date().toISOString().slice(0, 10),
-      amount: 400000,
-      method: "QRIS",
-      note: "SPP Bulanan Lunas",
-      createdAt: Date.now()
-    }
-  ],
-  attendance: [
-    {
-      date: new Date().toISOString().slice(0, 10),
-      session: "Sore 16.00",
-      coach: "Coach Rian",
-      records: {
-        "AS-001": "Hadir",
-        "AS-002": "Hadir",
-        "AS-003": "Hadir",
-        "AS-004": "Izin",
-        "AS-005": "Hadir"
-      }
-    }
-  ]
+  students: [],
+  payments: [],
+  attendance: []
 };
 
 let appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
