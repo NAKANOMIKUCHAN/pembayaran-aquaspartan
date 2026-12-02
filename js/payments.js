@@ -6,8 +6,21 @@ function renderPayments() {
   const tbody = document.getElementById('payments-tbody');
   if (!tbody) return;
 
+  const monthSel = document.getElementById('filter-payment-month-num');
+  const yearSel = document.getElementById('filter-payment-year');
+  if (monthSel && monthSel.options.length === 0 && typeof populateMonthSelect === 'function') {
+    populateMonthSelect(monthSel, true, 'Semua Bulan');
+    monthSel.value = 'all';
+  }
+  if (yearSel && typeof populateYearSelect === 'function') {
+    const prevYear = yearSel.value || 'all';
+    populateYearSelect(yearSel, true, 'Semua Tahun');
+    yearSel.value = Array.from(yearSel.options).some(o => o.value === prevYear) ? prevYear : 'all';
+  }
+
   const searchQuery = (document.getElementById('search-payment-input')?.value || '').toLowerCase().trim();
-  const monthFilter = document.getElementById('filter-payment-month')?.value || 'all';
+  const monthFilter = monthSel?.value || 'all';
+  const yearFilter = yearSel?.value || 'all';
   const methodFilter = document.getElementById('filter-payment-method')?.value || 'all';
 
   const filtered = appState.payments.filter(p => {
@@ -17,9 +30,11 @@ function renderPayments() {
                         p.studentId.toLowerCase().includes(searchQuery) ||
                         stuName.includes(searchQuery) ||
                         (p.note && p.note.toLowerCase().includes(searchQuery));
-    const matchMonth = (monthFilter === 'all') || (p.month === monthFilter);
+    const [pYear, pMonthNum] = String(p.month || '').split('-');
+    const matchMonth = (monthFilter === 'all') || (pMonthNum === monthFilter);
+    const matchYear = (yearFilter === 'all') || (pYear === yearFilter);
     const matchMethod = (methodFilter === 'all') || (p.method === methodFilter);
-    return matchSearch && matchMonth && matchMethod;
+    return matchSearch && matchMonth && matchYear && matchMethod;
   });
 
   // Sort by date newest first
@@ -118,9 +133,31 @@ function openNewPaymentModal() {
   const nextNum = Math.max(appState.payments.length, maxNum) + 1;
   document.getElementById('input-payment-id').value = `INV-${year}-${String(nextNum).padStart(3, '0')}`;
   document.getElementById('input-payment-date').value = d.toISOString().slice(0, 10);
-  document.getElementById('input-payment-month').value = appState.activeMonth;
+
+  const [activeYr, activeMo] = (appState.activeMonth || getCurrentYearMonth()).split('-');
+  const payMonthSel = document.getElementById('input-payment-month-num');
+  const payYearSel = document.getElementById('input-payment-year');
+  if (payMonthSel && typeof populateMonthSelect === 'function') {
+    if (payMonthSel.options.length === 0) populateMonthSelect(payMonthSel, false);
+    payMonthSel.value = activeMo;
+  }
+  if (payYearSel && typeof populateYearSelect === 'function') {
+    populateYearSelect(payYearSel, false, '', [activeYr]);
+    payYearSel.value = activeYr;
+  }
+  const hiddenPayMonth = document.getElementById('input-payment-month');
+  if (hiddenPayMonth) hiddenPayMonth.value = `${activeYr}-${activeMo}`;
 
   openModal('payment-modal');
+}
+
+function onPaymentPeriodPartChange() {
+  const mo = document.getElementById('input-payment-month-num')?.value;
+  const yr = document.getElementById('input-payment-year')?.value;
+  const hiddenPayMonth = document.getElementById('input-payment-month');
+  if (hiddenPayMonth && mo && yr) {
+    hiddenPayMonth.value = `${yr}-${mo}`;
+  }
 }
 
 function openPaymentForStudent(studentId) {
@@ -148,7 +185,9 @@ function handleSavePayment(event) {
 
   const id = document.getElementById('input-payment-id').value.trim();
   const studentId = document.getElementById('input-payment-student').value;
-  const month = document.getElementById('input-payment-month').value;
+  const moPart = document.getElementById('input-payment-month-num')?.value;
+  const yrPart = document.getElementById('input-payment-year')?.value;
+  const month = (yrPart && moPart) ? `${yrPart}-${moPart}` : (document.getElementById('input-payment-month')?.value || '');
   const date = document.getElementById('input-payment-date').value;
   const amount = parseInt(document.getElementById('input-payment-amount').value, 10) || 0;
   const method = document.getElementById('input-payment-method').value;

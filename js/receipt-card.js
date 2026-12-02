@@ -1,10 +1,25 @@
 /**
  * Aqua Spartan Swimming Club - High-Definition Receipt & Member Card Canvas Engine
- * Offline QR Code Rendering, Print & Image Export
+ * Official Signature Rendering, Print & Image Export
  */
 
 let activeReceiptPaymentId = null;
 let activeMemberCardStudentId = null;
+
+function loadCanvasImage(primarySrc, fallbackSrc, callback) {
+  const img = new Image();
+  let triedFallback = false;
+  img.onload = () => callback(img);
+  img.onerror = () => {
+    if (!triedFallback && fallbackSrc && img.src !== fallbackSrc) {
+      triedFallback = true;
+      img.src = fallbackSrc;
+      return;
+    }
+    callback(null);
+  };
+  img.src = primarySrc || fallbackSrc || '';
+}
 
 // OPEN RECEIPT MODAL
 function openReceiptModal(paymentId) {
@@ -31,11 +46,19 @@ function openReceiptModal(paymentId) {
   document.getElementById('rec-terbilang').textContent = terbilangRupiah(p.amount);
   document.getElementById('rec-admin-name').textContent = settings.adminName || "Kasir / Admin Klub";
 
-  // Generate QR Code on Modal Canvas
-  const qrCanvas = document.getElementById('receipt-qr-canvas');
-  if (qrCanvas && window.QRCode) {
-    const qrData = `VERIFIED: ${settings.clubName} | ${p.id} | ${student ? student.name : p.studentId} | ${formatRupiah(p.amount)} | ${p.month}`;
-    QRCode.drawToCanvas(qrCanvas, qrData, { size: 84, margin: 1 });
+  // Set official transparent signature image
+  const sigImgEl = document.getElementById('rec-signature-img');
+  if (sigImgEl) {
+    const primarySig = typeof getReceiptSignatureSrc === 'function' ? getReceiptSignatureSrc() : 'assets/signature.png';
+    sigImgEl.onerror = () => {
+      if (sigImgEl.src && !sigImgEl.src.endsWith('assets/signature.png')) {
+        sigImgEl.src = 'assets/signature.png';
+      } else {
+        sigImgEl.style.display = 'none';
+      }
+    };
+    sigImgEl.style.display = 'block';
+    sigImgEl.src = primarySig;
   }
 
   openModal('receipt-modal');
@@ -71,17 +94,23 @@ function downloadReceiptPNG() {
   ctx.lineWidth = 1.5;
   ctx.strokeRect(28, 28, canvas.width - 56, canvas.height - 56);
 
-  // Load logo
-  const logoImg = new Image();
-  logoImg.onload = () => {
-    // Watermark in background center
-    ctx.save();
-    ctx.globalAlpha = 0.05;
-    ctx.drawImage(logoImg, 380, 210, 340, 340);
-    ctx.restore();
+  const defaultLogo = getClubLogoSrc();
+  const defaultSig = typeof getReceiptSignatureSrc === 'function' ? getReceiptSignatureSrc() : 'assets/signature.png';
+  let loadedLogo = null;
+  let loadedSig = null;
+  let pendingAssets = 2;
 
-    // Top Header Logo
-    ctx.drawImage(logoImg, 50, 48, 86, 86);
+  const renderReceiptCanvas = () => {
+    if (loadedLogo) {
+      // Watermark in background center
+      ctx.save();
+      ctx.globalAlpha = 0.05;
+      ctx.drawImage(loadedLogo, 380, 210, 340, 340);
+      ctx.restore();
+
+      // Top Header Logo
+      ctx.drawImage(loadedLogo, 50, 48, 86, 86);
+    }
 
     // Header Titles
     ctx.fillStyle = "#06152d";
@@ -167,51 +196,53 @@ function downloadReceiptPNG() {
     ctx.fillStyle = "#047857";
     ctx.fillText("Terbilang: " + terbilangRupiah(p.amount), 74, startY + 72);
 
-    // Signatures and QR Code
-    const botY = startY + 120;
-
-    // QR Code
-    const tempQr = document.createElement('canvas');
-    const qrData = `VERIFIED: ${settings.clubName} | ${p.id} | ${student ? student.name : p.studentId} | ${formatRupiah(p.amount)} | ${p.month}`;
-    QRCode.drawToCanvas(tempQr, qrData, { size: 90, margin: 1 });
-    ctx.drawImage(tempQr, 60, botY);
-
-    ctx.fillStyle = "#475569";
-    ctx.font = "11px sans-serif";
-    ctx.fillText("Scan QR untuk verifikasi", 165, botY + 35);
-    ctx.fillText("keaslian kuitansi pembayaran", 165, botY + 52);
+    // Signatures & Stamp (without QR / barcode)
+    const botY = startY + 115;
 
     // Official Stamp LUNAS
     ctx.save();
-    ctx.translate(620, botY + 40);
+    ctx.translate(155, botY + 52);
     ctx.rotate(-8 * Math.PI / 180);
     ctx.strokeStyle = "#059669";
     ctx.lineWidth = 3;
-    ctx.strokeRect(-80, -26, 160, 52);
+    ctx.strokeRect(-84, -28, 168, 56);
     ctx.fillStyle = "#059669";
-    ctx.font = "bold 20px sans-serif";
+    ctx.font = "bold 21px sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("LUNAS", 0, -2);
     ctx.font = "bold 11px sans-serif";
-    ctx.fillText("AQUA SPARTAN CLUB", 0, 16);
+    ctx.fillText("AQUA SPARTAN CLUB", 0, 17);
     ctx.restore();
 
-    // Cashier Signature
+    ctx.fillStyle = "#64748b";
+    ctx.font = "12px sans-serif";
+    ctx.fillText("Dokumen ini adalah bukti pembayaran sah resmi klub.", 60, botY + 120);
+
+    // Cashier Signature + Signature Image
+    const sigCenterX = canvas.width - 175;
     ctx.textAlign = "center";
     ctx.fillStyle = "#475569";
     ctx.font = "13px sans-serif";
-    ctx.fillText("Kasir / Petugas Klub,", canvas.width - 150, botY + 10);
+    ctx.fillText("Petugas / Kasir Klub,", sigCenterX, botY + 8);
+
+    if (loadedSig && loadedSig.naturalWidth > 0) {
+      const sigH = 88;
+      const sigAspect = loadedSig.naturalWidth / (loadedSig.naturalHeight || 1);
+      const sigW = Math.round(sigH * sigAspect);
+      ctx.drawImage(loadedSig, sigCenterX - (sigW / 2), botY + 12, sigW, sigH);
+    }
 
     ctx.strokeStyle = "#94a3b8";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(canvas.width - 240, botY + 80);
-    ctx.lineTo(canvas.width - 60, botY + 80);
+    ctx.moveTo(sigCenterX - 100, botY + 102);
+    ctx.lineTo(sigCenterX + 100, botY + 102);
     ctx.stroke();
 
     ctx.fillStyle = "#06152d";
     ctx.font = "bold 14px sans-serif";
-    ctx.fillText(settings.adminName || "Admin Klub Renang", canvas.width - 150, botY + 100);
+    ctx.fillText(settings.adminName || "Admin Klub Renang", sigCenterX, botY + 122);
+    ctx.textAlign = "left";
 
     // Trigger Download
     const link = document.createElement('a');
@@ -221,11 +252,19 @@ function downloadReceiptPNG() {
     showToast("Kuitansi resmi berhasil diunduh (HD PNG)!", "success");
   };
 
-  logoImg.onerror = () => {
-    const fallback = getClubLogoSrc();
-    if (logoImg.src !== fallback) logoImg.src = fallback;
+  const handleAssetLoaded = () => {
+    pendingAssets -= 1;
+    if (pendingAssets === 0) renderReceiptCanvas();
   };
-  logoImg.src = getClubLogoSrc(settings.logo);
+
+  loadCanvasImage(getClubLogoSrc(settings.logo), defaultLogo, (img) => {
+    loadedLogo = img;
+    handleAssetLoaded();
+  });
+  loadCanvasImage(defaultSig, 'assets/signature.png', (img) => {
+    loadedSig = img;
+    handleAssetLoaded();
+  });
 }
 
 // OPEN MEMBER CARD MODAL
@@ -243,12 +282,8 @@ function openMemberCardModal(studentId) {
   document.getElementById('mc-parent').textContent = `${student.parent || '-'} (${student.phone || '-'})`;
   document.getElementById('mc-schedule').textContent = student.schedule || 'Sesuai Jadwal Klub';
 
-  // QR on Card
-  const qrCanvas = document.getElementById('card-qr-canvas');
-  if (qrCanvas && window.QRCode) {
-    const qrData = `MEMBER: ${settings.clubName} | ${student.id} | ${student.name} | ${student.pkg}`;
-    QRCode.drawToCanvas(qrCanvas, qrData, { size: 90, margin: 1 });
-  }
+  const statusIdEl = document.getElementById('mc-status-id');
+  if (statusIdEl) statusIdEl.textContent = student.id;
 
   openModal('card-modal');
 }
@@ -287,18 +322,19 @@ function downloadMemberCardPNG() {
     ctx.stroke();
   }
 
-  const logoImg = new Image();
-  logoImg.onload = () => {
-    // Watermark logo
-    ctx.save();
-    ctx.globalAlpha = 0.08;
-    ctx.drawImage(logoImg, 360, 120, 380, 380);
-    ctx.restore();
+  loadCanvasImage(getClubLogoSrc(settings.logo), getClubLogoSrc(), (loadedLogo) => {
+    if (loadedLogo) {
+      // Watermark logo
+      ctx.save();
+      ctx.globalAlpha = 0.08;
+      ctx.drawImage(loadedLogo, 360, 120, 380, 380);
+      ctx.restore();
 
-    // Top left club logo
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(52, 48, 88, 88);
-    ctx.drawImage(logoImg, 56, 52, 80, 80);
+      // Top left club logo
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(52, 48, 88, 88);
+      ctx.drawImage(loadedLogo, 56, 52, 80, 80);
+    }
 
     // Header meta
     ctx.fillStyle = "#38bdf8";
@@ -364,23 +400,28 @@ function downloadMemberCardPNG() {
       detY += 34;
     });
 
-    // QR Code Box Right
-    const tempQr = document.createElement('canvas');
-    const qrData = `MEMBER: ${settings.clubName} | ${student.id} | ${student.name} | ${student.pkg}`;
-    QRCode.drawToCanvas(tempQr, qrData, { size: 140, margin: 1 });
+    // Verified Member Badge Right (without QR / barcode)
+    ctx.fillStyle = "rgba(56, 189, 248, 0.14)";
+    ctx.fillRect(canvas.width - 252, 270, 194, 134);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.65)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(canvas.width - 252, 270, 194, 134);
+
+    ctx.textAlign = "center";
+    const panelCenterX = canvas.width - 155;
+    ctx.fillStyle = "#7dd3fc";
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText("VERIFIED ATHLETE", panelCenterX, 308);
 
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(canvas.width - 230, 230, 164, 164);
-    ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(canvas.width - 230, 230, 164, 164);
-    ctx.drawImage(tempQr, canvas.width - 218, 242, 140, 140);
+    ctx.font = "bold 22px monospace";
+    ctx.fillText(student.id, panelCenterX, 344);
 
-    ctx.fillStyle = "#bae6fd";
-    ctx.font = "12px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("VERIFIED ATHLETE", canvas.width - 148, 418);
-    ctx.fillText(student.id, canvas.width - 148, 436);
+    ctx.fillStyle = "#10b981";
+    ctx.fillRect(panelCenterX - 58, 362, 116, 26);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText("AKTIF", panelCenterX, 380);
     ctx.textAlign = "left";
 
     // Footer bottom
@@ -394,11 +435,5 @@ function downloadMemberCardPNG() {
     link.href = canvas.toDataURL('image/png');
     link.click();
     showToast("Kartu Anggota Digital berhasil diunduh (HD PNG)!", "success");
-  };
-
-  logoImg.onerror = () => {
-    const fallback = getClubLogoSrc();
-    if (logoImg.src !== fallback) logoImg.src = fallback;
-  };
-  logoImg.src = getClubLogoSrc(settings.logo);
+  });
 }

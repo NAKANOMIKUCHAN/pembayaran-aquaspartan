@@ -8,6 +8,11 @@ const APP_STORAGE_KEY = 'AQUA_SPARTAN_DB_v3';
 const ACTIVE_MONTH_KEY = 'AQUA_SPARTAN_ACTIVE_MONTH';
 const COACH_CACHE_KEY = 'AQUA_SPARTAN_COACH_CACHE_v1';
 
+const MONTH_NAMES_ID = [
+  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+  "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+];
+
 function getClubLogoSrc(customLogo) {
   if (customLogo && typeof customLogo === 'string' && customLogo.trim() !== '') {
     return customLogo;
@@ -15,11 +20,72 @@ function getClubLogoSrc(customLogo) {
   return (typeof window !== 'undefined' && window.DEFAULT_CLUB_LOGO) ? window.DEFAULT_CLUB_LOGO : 'assets/logo.png';
 }
 
+function getReceiptSignatureSrc(customSignature) {
+  if (customSignature && typeof customSignature === 'string' && customSignature.trim() !== '') {
+    return customSignature;
+  }
+  return (typeof window !== 'undefined' && window.DEFAULT_RECEIPT_SIGNATURE) ? window.DEFAULT_RECEIPT_SIGNATURE : 'assets/signature.png';
+}
+
 function getCurrentYearMonth() {
   const d = new Date();
   const yr = d.getFullYear();
   const mo = String(d.getMonth() + 1).padStart(2, '0');
   return `${yr}-${mo}`;
+}
+
+function getSelectableYearList(extraYears = []) {
+  const currYr = new Date().getFullYear();
+  const years = new Set();
+  const minYr = Math.min(2023, currYr - 2);
+  const maxYr = Math.max(currYr + 4, 2028);
+  for (let y = minYr; y <= maxYr; y++) years.add(String(y));
+
+  if (typeof appState !== 'undefined' && appState) {
+    if (appState.activeMonth) {
+      const activeYr = String(appState.activeMonth).split("-")[0];
+      if (/^\d{4}$/.test(activeYr)) years.add(activeYr);
+    }
+    if (Array.isArray(appState.payments)) {
+      appState.payments.forEach(p => {
+        const py = String((p && p.month) || "").split("-")[0];
+        if (/^\d{4}$/.test(py)) years.add(py);
+      });
+    }
+  }
+
+  (extraYears || []).forEach(y => {
+    const sy = String(y || "").trim();
+    if (/^\d{4}$/.test(sy)) years.add(sy);
+  });
+
+  return Array.from(years).sort();
+}
+
+function populateMonthSelect(selectEl, includeAll = false, allLabel = "Semua Bulan") {
+  if (!selectEl) return;
+  const currentVal = selectEl.value;
+  let html = includeAll ? `<option value="all">${allLabel}</option>` : "";
+  html += MONTH_NAMES_ID.map((name, idx) => {
+    const code = String(idx + 1).padStart(2, '0');
+    return `<option value="${code}">${name}</option>`;
+  }).join('');
+  selectEl.innerHTML = html;
+  if (currentVal && Array.from(selectEl.options).some(opt => opt.value === currentVal)) {
+    selectEl.value = currentVal;
+  }
+}
+
+function populateYearSelect(selectEl, includeAll = false, allLabel = "Semua Tahun", extraYears = []) {
+  if (!selectEl) return;
+  const currentVal = selectEl.value;
+  const years = getSelectableYearList(extraYears);
+  let html = includeAll ? `<option value="all">${allLabel}</option>` : "";
+  html += years.map(yr => `<option value="${yr}">${yr}</option>`).join('');
+  selectEl.innerHTML = html;
+  if (currentVal && Array.from(selectEl.options).some(opt => opt.value === currentVal)) {
+    selectEl.value = currentVal;
+  }
 }
 
 const DEFAULT_STATE = {
@@ -187,23 +253,15 @@ function formatRupiah(num) {
 function formatMonthLabel(ym) {
   if (!ym) return "-";
   const [year, month] = ym.split("-");
-  const monthNames = [
-    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
-    "Juli", "Agustus", "September", "Oktober", "November", "Desember"
-  ];
   const idx = parseInt(month, 10) - 1;
-  return `${monthNames[idx] || month} ${year}`;
+  return `${MONTH_NAMES_ID[idx] || month} ${year}`;
 }
 
 function formatDateIndo(dateStr) {
   if (!dateStr) return "-";
   const parts = dateStr.split("-");
   if (parts.length !== 3) return dateStr;
-  const monthNames = [
-    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
-    "Juli", "Agustus", "September", "Oktober", "November", "Desember"
-  ];
-  return `${parseInt(parts[2], 10)} ${monthNames[parseInt(parts[1], 10) - 1]} ${parts[0]}`;
+  return `${parseInt(parts[2], 10)} ${MONTH_NAMES_ID[parseInt(parts[1], 10) - 1]} ${parts[0]}`;
 }
 
 function terbilangRupiah(nominal) {
@@ -292,38 +350,65 @@ function switchTab(tabId) {
 }
 
 // PERIOD NAVIGATION
+function applyActivePeriodChange(yr, mo) {
+  const cleanYr = String(yr).padStart(4, '0');
+  const cleanMo = String(mo).padStart(2, '0');
+  appState.activeMonth = `${cleanYr}-${cleanMo}`;
+  saveLocalOnlyState();
+  updatePeriodUI();
+  renderDashboard();
+  renderPayments();
+  renderReports();
+}
+
 function changePeriod(direction) {
-  const [yrStr, moStr] = appState.activeMonth.split("-");
+  const [yrStr, moStr] = (appState.activeMonth || getCurrentYearMonth()).split("-");
   let yr = parseInt(yrStr, 10);
   let mo = parseInt(moStr, 10) + direction;
 
   if (mo > 12) { mo = 1; yr++; }
   if (mo < 1) { mo = 12; yr--; }
 
-  appState.activeMonth = `${yr}-${String(mo).padStart(2, '0')}`;
-  saveLocalOnlyState();
-  updatePeriodUI();
-  renderDashboard();
-  renderPayments();
-  renderReports();
+  applyActivePeriodChange(yr, mo);
 }
 
 function setPeriodMonth(val) {
-  if (!val) return;
-  appState.activeMonth = val;
-  saveLocalOnlyState();
-  updatePeriodUI();
-  renderDashboard();
-  renderPayments();
-  renderReports();
+  if (!val || !/^\d{4}-\d{2}$/.test(val)) return;
+  const [yr, mo] = val.split("-");
+  applyActivePeriodChange(yr, mo);
+}
+
+function setPeriodMonthPart(mo) {
+  if (!mo) return;
+  const [yr] = (appState.activeMonth || getCurrentYearMonth()).split("-");
+  applyActivePeriodChange(yr, mo);
+}
+
+function setPeriodYearPart(yr) {
+  if (!yr) return;
+  const [, mo] = (appState.activeMonth || getCurrentYearMonth()).split("-");
+  applyActivePeriodChange(yr, mo || "01");
 }
 
 function updatePeriodUI() {
+  const activeYM = appState.activeMonth || getCurrentYearMonth();
+  const [yr, mo] = activeYM.split("-");
+
   const periodEls = document.querySelectorAll('.active-period-label');
-  periodEls.forEach(el => el.textContent = formatMonthLabel(appState.activeMonth));
+  periodEls.forEach(el => el.textContent = formatMonthLabel(activeYM));
 
   const pickers = document.querySelectorAll('.active-period-picker');
-  pickers.forEach(picker => picker.value = appState.activeMonth);
+  pickers.forEach(picker => picker.value = activeYM);
+
+  document.querySelectorAll('.active-period-month-select').forEach(sel => {
+    if (sel.options.length === 0) populateMonthSelect(sel, false);
+    if (mo) sel.value = mo;
+  });
+
+  document.querySelectorAll('.active-period-year-select').forEach(sel => {
+    populateYearSelect(sel, false, '', [yr]);
+    if (yr) sel.value = yr;
+  });
 }
 
 // INITIALIZATION

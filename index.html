@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=7" />
+  <link rel="stylesheet" href="css/app.css?v=8" />
 </head>
 <body class="auth-locked">
 
@@ -47,7 +47,7 @@
         <form onsubmit="handleAdminLoginSubmit(event)" class="auth-form">
           <div class="form-group">
             <label class="form-label" for="login-username">Username Admin</label>
-            <input type="text" id="login-username" class="input-control" placeholder="ghoits / kak sambas / teh sari / teh linda" autocomplete="username" required />
+            <input type="text" id="login-username" class="input-control" placeholder="" autocomplete="off" required />
           </div>
           <div class="form-group">
             <label class="form-label" for="login-password">Password</label>
@@ -165,7 +165,10 @@
 
       <div class="nav-quick-actions admin-only">
         <button class="btn btn-sm btn-outline" onclick="changePeriod(-1)" title="Bulan Sebelumnya">◀</button>
-        <span class="badge badge-package active-period-label" style="font-size:0.82rem;padding:6px 12px;">-</span>
+        <div class="period-select-pair">
+          <select class="select-control active-period-month-select" onchange="setPeriodMonthPart(this.value)" aria-label="Pilih Bulan Periode"></select>
+          <select class="select-control active-period-year-select" onchange="setPeriodYearPart(this.value)" aria-label="Pilih Tahun Periode"></select>
+        </div>
         <button class="btn btn-sm btn-outline" onclick="changePeriod(1)" title="Bulan Berikutnya">▶</button>
       </div>
     </div>
@@ -191,7 +194,11 @@
         </div>
         <div class="period-controls">
           <button class="btn btn-sm btn-outline" onclick="changePeriod(-1)">◀ Bulan Lalu</button>
-          <input type="month" class="input-control active-period-picker" onchange="setPeriodMonth(this.value)" />
+          <div class="period-select-pair">
+            <select class="select-control active-period-month-select" onchange="setPeriodMonthPart(this.value)" aria-label="Pilih Bulan"></select>
+            <select class="select-control active-period-year-select" onchange="setPeriodYearPart(this.value)" aria-label="Pilih Tahun"></select>
+            <input type="hidden" class="active-period-picker" />
+          </div>
           <button class="btn btn-sm btn-outline" onclick="changePeriod(1)">Bulan Depan ▶</button>
         </div>
       </div>
@@ -381,11 +388,23 @@
             <input type="text" id="search-payment-input" placeholder="Cari No. Kuitansi, Nama Murid, Catatan..." onkeyup="renderPayments()" />
           </div>
           <div class="toolbar-filters">
-            <select id="filter-payment-month" class="select-control" onchange="renderPayments()">
-              <option value="all">Semua Bulan Tagihan</option>
-              <option value="2026-11">November 2026</option>
-              <option value="2026-12">Desember 2026</option>
-              <option value="2027-01">Januari 2027</option>
+            <select id="filter-payment-month-num" class="select-control" onchange="renderPayments()" aria-label="Filter Bulan">
+              <option value="all">Semua Bulan</option>
+              <option value="01">Januari</option>
+              <option value="02">Februari</option>
+              <option value="03">Maret</option>
+              <option value="04">April</option>
+              <option value="05">Mei</option>
+              <option value="06">Juni</option>
+              <option value="07">Juli</option>
+              <option value="08">Agustus</option>
+              <option value="09">September</option>
+              <option value="10">Oktober</option>
+              <option value="11">November</option>
+              <option value="12">Desember</option>
+            </select>
+            <select id="filter-payment-year" class="select-control" onchange="renderPayments()" aria-label="Filter Tahun">
+              <option value="all">Semua Tahun</option>
             </select>
             <select id="filter-payment-method" class="select-control" onchange="renderPayments()">
               <option value="all">Semua Metode Bayar</option>
@@ -803,8 +822,12 @@
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label">Bulan Tagihan SPP *</label>
-              <input type="month" id="input-payment-month" class="input-control" required />
+              <label class="form-label">Bulan &amp; Tahun Tagihan SPP *</label>
+              <div class="period-select-pair">
+                <select id="input-payment-month-num" class="select-control" onchange="onPaymentPeriodPartChange()" aria-label="Bulan Tagihan" required></select>
+                <select id="input-payment-year" class="select-control" onchange="onPaymentPeriodPartChange()" aria-label="Tahun Tagihan" required></select>
+              </div>
+              <input type="hidden" id="input-payment-month" required />
             </div>
             <div class="form-group">
               <label class="form-label">Nominal Pembayaran (Rp) *</label>
@@ -914,20 +937,16 @@
 
           <!-- Footer Signatures -->
           <div class="receipt-signatures">
-            <div class="qr-verification-box">
-              <div class="qr-canvas-holder">
-                <canvas id="receipt-qr-canvas" width="84" height="84"></canvas>
-              </div>
-              <div style="font-size:0.75rem;color:var(--slate-500);">
-                <div><strong>Verifikasi Digital</strong></div>
-                <div>Scan QR untuk cek keabsahan</div>
-                <div>kuitansi pembayaran ini</div>
-              </div>
+            <div class="receipt-stamp-note">
+              <div><strong>Kuitansi Pembayaran Resmi</strong></div>
+              <div>Dokumen ini merupakan bukti pembayaran sah yang diterbitkan secara resmi oleh klub.</div>
             </div>
 
-            <div style="text-align:center;">
+            <div class="receipt-signature-box">
               <div style="font-size:0.8rem;color:var(--slate-600);">Petugas / Kasir Klub,</div>
-              <div style="height:48px;"></div>
+              <div class="receipt-signature-wrap">
+                <img src="assets/signature.png" id="rec-signature-img" class="receipt-signature-img" alt="Tanda Tangan Resmi" />
+              </div>
               <div id="rec-admin-name" style="font-size:0.9rem;font-weight:800;color:var(--navy-950);border-top:1px solid #94a3b8;padding-top:4px;">
                 Admin Klub
               </div>
@@ -981,9 +1000,11 @@
               </div>
             </div>
 
-            <!-- QR Code -->
-            <div class="card-qr-box">
-              <canvas id="card-qr-canvas" width="90" height="90"></canvas>
+            <!-- Verified Status Badge -->
+            <div class="card-status-box">
+              <div class="card-status-tag">VERIFIED ATHLETE</div>
+              <div id="mc-status-id" class="card-status-id">AS-001</div>
+              <div class="card-status-pill">AKTIF</div>
             </div>
           </div>
         </div>
@@ -1001,17 +1022,17 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/qrcode.js?v=7"></script>
-  <script src="js/logo-data.js?v=7"></script>
-  <script src="js/firebase-auth.js?v=7"></script>
-  <script src="js/app.js?v=7"></script>
-  <script src="js/students.js?v=7"></script>
-  <script src="js/payments.js?v=7"></script>
-  <script src="js/attendance.js?v=7"></script>
-  <script src="js/reports.js?v=7"></script>
-  <script src="js/receipt-card.js?v=7"></script>
-  <script src="js/whatsapp.js?v=7"></script>
-  <script src="js/settings.js?v=7"></script>
+  <script src="js/logo-data.js?v=8"></script>
+  <script src="js/signature-data.js?v=8"></script>
+  <script src="js/firebase-auth.js?v=8"></script>
+  <script src="js/app.js?v=8"></script>
+  <script src="js/students.js?v=8"></script>
+  <script src="js/payments.js?v=8"></script>
+  <script src="js/attendance.js?v=8"></script>
+  <script src="js/reports.js?v=8"></script>
+  <script src="js/receipt-card.js?v=8"></script>
+  <script src="js/whatsapp.js?v=8"></script>
+  <script src="js/settings.js?v=8"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
