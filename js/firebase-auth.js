@@ -722,7 +722,21 @@ function applyRemoteFirebaseData(remote) {
   // Admin mode: full business state sync
   const mergedSettings = Object.assign({}, baseSettings, rawSettings);
   mergedSettings.logo = resolveLogo(rawSettings.logo);
-  if (typeof applyPoolLocationDefaults === "function") {
+  let shouldSyncRestoredPool = false;
+  if (!rawSettings.poolRestoreVersion) {
+    const offPool = typeof DEFAULT_OFFICIAL_POOL !== "undefined" ? DEFAULT_OFFICIAL_POOL : null;
+    const drifted = offPool && (
+      mergedSettings.poolAddress !== offPool.poolAddress ||
+      Number(mergedSettings.poolLat) !== offPool.poolLat ||
+      Number(mergedSettings.poolLng) !== offPool.poolLng
+    );
+    if (typeof restoreOfficialPoolDefaultsToObj === "function") {
+      restoreOfficialPoolDefaultsToObj(mergedSettings);
+      shouldSyncRestoredPool = Boolean(drifted);
+    } else if (typeof applyPoolLocationDefaults === "function") {
+      applyPoolLocationDefaults(mergedSettings);
+    }
+  } else if (typeof applyPoolLocationDefaults === "function") {
     applyPoolLocationDefaults(mergedSettings);
   }
 
@@ -754,6 +768,13 @@ function applyRemoteFirebaseData(remote) {
     const activeEl = document.activeElement;
     const isEditingSettings = activeEl && activeEl.closest && activeEl.closest("#tab-settings");
     renderAllViews({ skipSettingsInputs: !!isEditingSettings });
+  }
+  if (shouldSyncRestoredPool && typeof pushStateToFirebase === "function") {
+    setTimeout(() => {
+      if (typeof isAdminRole === "function" && isAdminRole()) {
+        pushStateToFirebase();
+      }
+    }, 150);
   }
 }
 

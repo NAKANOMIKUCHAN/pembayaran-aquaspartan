@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=16" />
+  <link rel="stylesheet" href="css/app.css?v=17" />
 </head>
 <body class="auth-locked">
 
@@ -591,6 +591,17 @@
           </div>
         </div>
 
+        <div id="monitor-pool-banner" class="auth-hint-box" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="font-size:0.8rem;line-height:1.45;">
+            📍 <strong>Patokan Lokasi Kolam Aktif:</strong>
+            <span id="monitor-pool-banner-text">Kolam Renang Oasis Swimming Pool — Jalan Al-Hawi Kav. Henkel, RT.01/RW.08, Pd. Rajeg, Kec. Cibinong, Kabupaten Bogor, Jawa Barat 16914 (Radius 250 m)</span>
+            <a id="monitor-pool-map-link" href="https://www.google.com/maps?q=-6.458983,106.829723" target="_blank" rel="noopener" style="margin-left:6px;color:var(--ocean-700);font-weight:700;text-decoration:underline;">Buka Peta</a>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline" onclick="restoreOfficialPoolLocation()">
+            🏊 Kembalikan Alamat Oasis
+          </button>
+        </div>
+
         <div class="table-responsive">
           <table class="data-table">
             <thead>
@@ -812,6 +823,9 @@
                 </button>
                 <button type="button" class="btn btn-sm btn-outline" onclick="geocodePoolFromAddressInput()">
                   🔍 Cari dari Alamat
+                </button>
+                <button type="button" class="btn btn-sm btn-outline" onclick="restoreOfficialPoolLocation()">
+                  🏊 Kembalikan Alamat Oasis
                 </button>
               </div>
             </div>
@@ -1262,18 +1276,18 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=16"></script>
-  <script src="js/signature-data.js?v=16"></script>
-  <script src="js/firebase-auth.js?v=16"></script>
-  <script src="js/coach-monitor.js?v=16"></script>
-  <script src="js/app.js?v=16"></script>
-  <script src="js/students.js?v=16"></script>
-  <script src="js/payments.js?v=16"></script>
-  <script src="js/attendance.js?v=16"></script>
-  <script src="js/reports.js?v=16"></script>
-  <script src="js/receipt-card.js?v=16"></script>
-  <script src="js/whatsapp.js?v=16"></script>
-  <script src="js/settings.js?v=16"></script>
+  <script src="js/logo-data.js?v=17"></script>
+  <script src="js/signature-data.js?v=17"></script>
+  <script src="js/firebase-auth.js?v=17"></script>
+  <script src="js/coach-monitor.js?v=17"></script>
+  <script src="js/app.js?v=17"></script>
+  <script src="js/students.js?v=17"></script>
+  <script src="js/payments.js?v=17"></script>
+  <script src="js/attendance.js?v=17"></script>
+  <script src="js/reports.js?v=17"></script>
+  <script src="js/receipt-card.js?v=17"></script>
+  <script src="js/whatsapp.js?v=17"></script>
+  <script src="js/settings.js?v=17"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

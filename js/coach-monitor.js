@@ -799,6 +799,26 @@ function renderCoachMonitorPanel() {
     linkPreviewEl.textContent = getCoachAttendanceLink();
   }
 
+  const poolBannerTextEl = document.getElementById("monitor-pool-banner-text");
+  const poolMapLinkEl = document.getElementById("monitor-pool-map-link");
+  if (poolBannerTextEl) {
+    const s = (typeof appState !== "undefined" && appState && appState.settings) ? appState.settings : {};
+    const pName = s.poolName || "Kolam Renang Oasis Swimming Pool";
+    const pAddr = s.poolAddress || s.address || "Jalan Al-Hawi Kav. Henkel, RT.01/RW.08, Pd. Rajeg, Kec. Cibinong, Kabupaten Bogor, Jawa Barat 16914";
+    const pRad = Math.max(20, Number(s.poolRadiusMeters) || 250);
+    poolBannerTextEl.textContent = `${pName} — ${pAddr} (Radius ${pRad} m)`;
+    if (poolMapLinkEl) {
+      const pLat = s.poolLat !== null && s.poolLat !== undefined && s.poolLat !== "" ? Number(s.poolLat) : NaN;
+      const pLng = s.poolLng !== null && s.poolLng !== undefined && s.poolLng !== "" ? Number(s.poolLng) : NaN;
+      if (Number.isFinite(pLat) && Number.isFinite(pLng)) {
+        poolMapLinkEl.href = `https://www.google.com/maps?q=${pLat},${pLng}`;
+        poolMapLinkEl.style.display = "inline";
+      } else {
+        poolMapLinkEl.style.display = "none";
+      }
+    }
+  }
+
   const gwBannerEl = document.getElementById("coach-wa-mode-badge");
   if (gwBannerEl) {
     const isAuto = Boolean(latestWaGatewayConfig && latestWaGatewayConfig.enabled && latestWaGatewayConfig.url);

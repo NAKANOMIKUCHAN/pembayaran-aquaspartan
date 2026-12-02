@@ -112,6 +112,18 @@ const DEFAULT_OFFICIAL_POOL = {
   poolRadiusMeters: 250
 };
 
+function restoreOfficialPoolDefaultsToObj(settingsObj) {
+  if (!settingsObj || typeof settingsObj !== 'object') return settingsObj;
+  settingsObj.address = DEFAULT_OFFICIAL_POOL.poolAddress;
+  settingsObj.poolName = DEFAULT_OFFICIAL_POOL.poolName;
+  settingsObj.poolAddress = DEFAULT_OFFICIAL_POOL.poolAddress;
+  settingsObj.poolLat = DEFAULT_OFFICIAL_POOL.poolLat;
+  settingsObj.poolLng = DEFAULT_OFFICIAL_POOL.poolLng;
+  settingsObj.poolRadiusMeters = DEFAULT_OFFICIAL_POOL.poolRadiusMeters;
+  settingsObj.poolRestoreVersion = 1;
+  return settingsObj;
+}
+
 function applyPoolLocationDefaults(settingsObj) {
   if (!settingsObj || typeof settingsObj !== 'object') return settingsObj;
   const legacyAddr = "Jl. Kolam Renang Utama No. 12, Kompleks Olahraga";
@@ -238,7 +250,11 @@ function initStorage() {
       if (savedMonth) appState.activeMonth = savedMonth;
       appState.settings = Object.assign({}, DEFAULT_STATE.settings, parsed.settings || {});
       appState.settings.logo = getClubLogoSrc(appState.settings.logo);
-      applyPoolLocationDefaults(appState.settings);
+      if (!appState.settings.poolRestoreVersion) {
+        restoreOfficialPoolDefaultsToObj(appState.settings);
+      } else {
+        applyPoolLocationDefaults(appState.settings);
+      }
       appState.packages = Array.isArray(parsed.packages) && parsed.packages.length > 0
         ? parsed.packages
         : JSON.parse(JSON.stringify(DEFAULT_STATE.packages));

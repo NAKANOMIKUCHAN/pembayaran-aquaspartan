@@ -2617,6 +2617,17 @@ body.coach-checkin-pending .main-wrapper {
           </div>
         </div>
 
+        <div id="monitor-pool-banner" class="auth-hint-box" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="font-size:0.8rem;line-height:1.45;">
+            📍 <strong>Patokan Lokasi Kolam Aktif:</strong>
+            <span id="monitor-pool-banner-text">Kolam Renang Oasis Swimming Pool — Jalan Al-Hawi Kav. Henkel, RT.01/RW.08, Pd. Rajeg, Kec. Cibinong, Kabupaten Bogor, Jawa Barat 16914 (Radius 250 m)</span>
+            <a id="monitor-pool-map-link" href="https://www.google.com/maps?q=-6.458983,106.829723" target="_blank" rel="noopener" style="margin-left:6px;color:var(--ocean-700);font-weight:700;text-decoration:underline;">Buka Peta</a>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline" onclick="restoreOfficialPoolLocation()">
+            🏊 Kembalikan Alamat Oasis
+          </button>
+        </div>
+
         <div class="table-responsive">
           <table class="data-table">
             <thead>
@@ -2838,6 +2849,9 @@ body.coach-checkin-pending .main-wrapper {
                 </button>
                 <button type="button" class="btn btn-sm btn-outline" onclick="geocodePoolFromAddressInput()">
                   🔍 Cari dari Alamat
+                </button>
+                <button type="button" class="btn btn-sm btn-outline" onclick="restoreOfficialPoolLocation()">
+                  🏊 Kembalikan Alamat Oasis
                 </button>
               </div>
             </div>
@@ -4022,7 +4036,21 @@ function applyRemoteFirebaseData(remote) {
   // Admin mode: full business state sync
   const mergedSettings = Object.assign({}, baseSettings, rawSettings);
   mergedSettings.logo = resolveLogo(rawSettings.logo);
-  if (typeof applyPoolLocationDefaults === "function") {
+  let shouldSyncRestoredPool = false;
+  if (!rawSettings.poolRestoreVersion) {
+    const offPool = typeof DEFAULT_OFFICIAL_POOL !== "undefined" ? DEFAULT_OFFICIAL_POOL : null;
+    const drifted = offPool && (
+      mergedSettings.poolAddress !== offPool.poolAddress ||
+      Number(mergedSettings.poolLat) !== offPool.poolLat ||
+      Number(mergedSettings.poolLng) !== offPool.poolLng
+    );
+    if (typeof restoreOfficialPoolDefaultsToObj === "function") {
+      restoreOfficialPoolDefaultsToObj(mergedSettings);
+      shouldSyncRestoredPool = Boolean(drifted);
+    } else if (typeof applyPoolLocationDefaults === "function") {
+      applyPoolLocationDefaults(mergedSettings);
+    }
+  } else if (typeof applyPoolLocationDefaults === "function") {
     applyPoolLocationDefaults(mergedSettings);
   }
 
@@ -4054,6 +4082,13 @@ function applyRemoteFirebaseData(remote) {
     const activeEl = document.activeElement;
     const isEditingSettings = activeEl && activeEl.closest && activeEl.closest("#tab-settings");
     renderAllViews({ skipSettingsInputs: !!isEditingSettings });
+  }
+  if (shouldSyncRestoredPool && typeof pushStateToFirebase === "function") {
+    setTimeout(() => {
+      if (typeof isAdminRole === "function" && isAdminRole()) {
+        pushStateToFirebase();
+      }
+    }, 150);
   }
 }
 
@@ -5152,6 +5187,26 @@ function renderCoachMonitorPanel() {
     linkPreviewEl.textContent = getCoachAttendanceLink();
   }
 
+  const poolBannerTextEl = document.getElementById("monitor-pool-banner-text");
+  const poolMapLinkEl = document.getElementById("monitor-pool-map-link");
+  if (poolBannerTextEl) {
+    const s = (typeof appState !== "undefined" && appState && appState.settings) ? appState.settings : {};
+    const pName = s.poolName || "Kolam Renang Oasis Swimming Pool";
+    const pAddr = s.poolAddress || s.address || "Jalan Al-Hawi Kav. Henkel, RT.01/RW.08, Pd. Rajeg, Kec. Cibinong, Kabupaten Bogor, Jawa Barat 16914";
+    const pRad = Math.max(20, Number(s.poolRadiusMeters) || 250);
+    poolBannerTextEl.textContent = `${pName} — ${pAddr} (Radius ${pRad} m)`;
+    if (poolMapLinkEl) {
+      const pLat = s.poolLat !== null && s.poolLat !== undefined && s.poolLat !== "" ? Number(s.poolLat) : NaN;
+      const pLng = s.poolLng !== null && s.poolLng !== undefined && s.poolLng !== "" ? Number(s.poolLng) : NaN;
+      if (Number.isFinite(pLat) && Number.isFinite(pLng)) {
+        poolMapLinkEl.href = `https://www.google.com/maps?q=${pLat},${pLng}`;
+        poolMapLinkEl.style.display = "inline";
+      } else {
+        poolMapLinkEl.style.display = "none";
+      }
+    }
+  }
+
   const gwBannerEl = document.getElementById("coach-wa-mode-badge");
   if (gwBannerEl) {
     const isAuto = Boolean(latestWaGatewayConfig && latestWaGatewayConfig.enabled && latestWaGatewayConfig.url);
@@ -5788,6 +5843,18 @@ const DEFAULT_OFFICIAL_POOL = {
   poolRadiusMeters: 250
 };
 
+function restoreOfficialPoolDefaultsToObj(settingsObj) {
+  if (!settingsObj || typeof settingsObj !== 'object') return settingsObj;
+  settingsObj.address = DEFAULT_OFFICIAL_POOL.poolAddress;
+  settingsObj.poolName = DEFAULT_OFFICIAL_POOL.poolName;
+  settingsObj.poolAddress = DEFAULT_OFFICIAL_POOL.poolAddress;
+  settingsObj.poolLat = DEFAULT_OFFICIAL_POOL.poolLat;
+  settingsObj.poolLng = DEFAULT_OFFICIAL_POOL.poolLng;
+  settingsObj.poolRadiusMeters = DEFAULT_OFFICIAL_POOL.poolRadiusMeters;
+  settingsObj.poolRestoreVersion = 1;
+  return settingsObj;
+}
+
 function applyPoolLocationDefaults(settingsObj) {
   if (!settingsObj || typeof settingsObj !== 'object') return settingsObj;
   const legacyAddr = "Jl. Kolam Renang Utama No. 12, Kompleks Olahraga";
@@ -5914,7 +5981,11 @@ function initStorage() {
       if (savedMonth) appState.activeMonth = savedMonth;
       appState.settings = Object.assign({}, DEFAULT_STATE.settings, parsed.settings || {});
       appState.settings.logo = getClubLogoSrc(appState.settings.logo);
-      applyPoolLocationDefaults(appState.settings);
+      if (!appState.settings.poolRestoreVersion) {
+        restoreOfficialPoolDefaultsToObj(appState.settings);
+      } else {
+        applyPoolLocationDefaults(appState.settings);
+      }
       appState.packages = Array.isArray(parsed.packages) && parsed.packages.length > 0
         ? parsed.packages
         : JSON.parse(JSON.stringify(DEFAULT_STATE.packages));
@@ -8274,6 +8345,7 @@ function handleSaveSettings(event) {
   appState.settings.poolLng = poolLng;
   appState.settings.poolRadiusMeters = Math.max(20, parseInt(document.getElementById('set-pool-radius')?.value, 10) || 200);
   appState.settings.poolAddress = (document.getElementById('set-pool-address')?.value || '').trim();
+  appState.settings.poolRestoreVersion = 1;
 
   saveState();
   applyClubSettingsUI();
@@ -8283,9 +8355,34 @@ function handleSaveSettings(event) {
   showToast("Pengaturan Klub, Lokasi Kolam & Rekening berhasil disimpan!", "success");
 }
 
+function restoreOfficialPoolLocation() {
+  if (typeof restoreOfficialPoolDefaultsToObj === 'function') {
+    restoreOfficialPoolDefaultsToObj(appState.settings);
+  } else {
+    appState.settings.address = "Jalan Al-Hawi Kav. Henkel, RT.01/RW.08, Pd. Rajeg, Kec. Cibinong, Kabupaten Bogor, Jawa Barat 16914";
+    appState.settings.poolName = "Kolam Renang Oasis Swimming Pool";
+    appState.settings.poolAddress = appState.settings.address;
+    appState.settings.poolLat = -6.458983;
+    appState.settings.poolLng = 106.829723;
+    appState.settings.poolRadiusMeters = 250;
+    appState.settings.poolRestoreVersion = 1;
+  }
+
+  saveState();
+  renderSettings();
+  if (typeof renderCoachMonitorPanel === 'function') {
+    renderCoachMonitorPanel();
+  }
+  showToast("✅ Alamat & titik Kolam Renang Oasis Swimming Pool berhasil dimunculkan kembali!", "success");
+  return appState.settings;
+}
+
 function useCurrentGpsForPoolLocation() {
   if (!navigator.geolocation || typeof navigator.geolocation.getCurrentPosition !== 'function') {
     showToast("GPS tidak didukung oleh browser ini.", "error");
+    return;
+  }
+  if (typeof confirm === 'function' && !confirm("Ganti titik & alamat kolam resmi dengan lokasi GPS perangkat Anda saat ini?\n\nTekan Batal jika Anda tidak sedang berada di area kolam renang.")) {
     return;
   }
   showToast("Mengambil lokasi GPS kolam saat ini...", "info");
@@ -8301,6 +8398,7 @@ function useCurrentGpsForPoolLocation() {
       appState.settings.poolLng = lng;
       appState.settings.poolName = (document.getElementById('set-pool-name')?.value || '').trim() || appState.settings.clubName || 'Kolam Renang';
       appState.settings.poolRadiusMeters = Math.max(20, parseInt(document.getElementById('set-pool-radius')?.value, 10) || 200);
+      appState.settings.poolRestoreVersion = 1;
 
       if (typeof resolvePlaceNameFromCoords === 'function') {
         const place = await resolvePlaceNameFromCoords(lat, lng);
@@ -8354,6 +8452,7 @@ async function geocodePoolFromAddressInput() {
     if (poolName) appState.settings.poolName = poolName;
     if (addrInput) appState.settings.poolAddress = addrInput;
     appState.settings.poolRadiusMeters = Math.max(20, parseInt(document.getElementById('set-pool-radius')?.value, 10) || 250);
+    appState.settings.poolRestoreVersion = 1;
 
     saveState();
     if (typeof renderCoachMonitorPanel === 'function') renderCoachMonitorPanel();

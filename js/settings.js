@@ -188,6 +188,7 @@ function handleSaveSettings(event) {
   appState.settings.poolLng = poolLng;
   appState.settings.poolRadiusMeters = Math.max(20, parseInt(document.getElementById('set-pool-radius')?.value, 10) || 200);
   appState.settings.poolAddress = (document.getElementById('set-pool-address')?.value || '').trim();
+  appState.settings.poolRestoreVersion = 1;
 
   saveState();
   applyClubSettingsUI();
@@ -197,9 +198,34 @@ function handleSaveSettings(event) {
   showToast("Pengaturan Klub, Lokasi Kolam & Rekening berhasil disimpan!", "success");
 }
 
+function restoreOfficialPoolLocation() {
+  if (typeof restoreOfficialPoolDefaultsToObj === 'function') {
+    restoreOfficialPoolDefaultsToObj(appState.settings);
+  } else {
+    appState.settings.address = "Jalan Al-Hawi Kav. Henkel, RT.01/RW.08, Pd. Rajeg, Kec. Cibinong, Kabupaten Bogor, Jawa Barat 16914";
+    appState.settings.poolName = "Kolam Renang Oasis Swimming Pool";
+    appState.settings.poolAddress = appState.settings.address;
+    appState.settings.poolLat = -6.458983;
+    appState.settings.poolLng = 106.829723;
+    appState.settings.poolRadiusMeters = 250;
+    appState.settings.poolRestoreVersion = 1;
+  }
+
+  saveState();
+  renderSettings();
+  if (typeof renderCoachMonitorPanel === 'function') {
+    renderCoachMonitorPanel();
+  }
+  showToast("✅ Alamat & titik Kolam Renang Oasis Swimming Pool berhasil dimunculkan kembali!", "success");
+  return appState.settings;
+}
+
 function useCurrentGpsForPoolLocation() {
   if (!navigator.geolocation || typeof navigator.geolocation.getCurrentPosition !== 'function') {
     showToast("GPS tidak didukung oleh browser ini.", "error");
+    return;
+  }
+  if (typeof confirm === 'function' && !confirm("Ganti titik & alamat kolam resmi dengan lokasi GPS perangkat Anda saat ini?\n\nTekan Batal jika Anda tidak sedang berada di area kolam renang.")) {
     return;
   }
   showToast("Mengambil lokasi GPS kolam saat ini...", "info");
@@ -215,6 +241,7 @@ function useCurrentGpsForPoolLocation() {
       appState.settings.poolLng = lng;
       appState.settings.poolName = (document.getElementById('set-pool-name')?.value || '').trim() || appState.settings.clubName || 'Kolam Renang';
       appState.settings.poolRadiusMeters = Math.max(20, parseInt(document.getElementById('set-pool-radius')?.value, 10) || 200);
+      appState.settings.poolRestoreVersion = 1;
 
       if (typeof resolvePlaceNameFromCoords === 'function') {
         const place = await resolvePlaceNameFromCoords(lat, lng);
@@ -268,6 +295,7 @@ async function geocodePoolFromAddressInput() {
     if (poolName) appState.settings.poolName = poolName;
     if (addrInput) appState.settings.poolAddress = addrInput;
     appState.settings.poolRadiusMeters = Math.max(20, parseInt(document.getElementById('set-pool-radius')?.value, 10) || 250);
+    appState.settings.poolRestoreVersion = 1;
 
     saveState();
     if (typeof renderCoachMonitorPanel === 'function') renderCoachMonitorPanel();
