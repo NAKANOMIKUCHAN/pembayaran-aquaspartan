@@ -113,10 +113,10 @@ function openReceiptModal(paymentId) {
   if (waTargetEl) {
     const cleanWa = (typeof formatPhoneForWA === 'function' && student) ? formatPhoneForWA(student.phone) : '';
     if (cleanWa) {
-      waTargetEl.textContent = `📱 Tujuan WA: ${student.parent || student.name} (${student.phone}) — Kirim langsung tanpa simpan file di perangkat`;
+      waTargetEl.textContent = `📱 Tujuan WA: ${student.parent || student.name} (${student.phone}) — Kuitansi dikirim sebagai dokumen PDF Resmi`;
       waTargetEl.className = 'receipt-wa-target has-phone';
     } else {
-      waTargetEl.textContent = '⚠️ Nomor WA murid/wali belum diisi. Lengkapi nomor di Data Murid untuk kirim langsung.';
+      waTargetEl.textContent = '⚠️ Nomor WA murid/wali belum diisi. Lengkapi nomor di Data Murid untuk mengirim Kuitansi PDF.';
       waTargetEl.className = 'receipt-wa-target no-phone';
     }
   }
@@ -145,24 +145,30 @@ function printReceipt() {
   window.print();
 }
 
-function buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig) {
+function buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig, scale = 1.5) {
+  const baseW = 1100;
+  const baseH = 760;
+  const s = Number(scale) > 0 ? Number(scale) : 1;
   const canvas = document.createElement('canvas');
-  canvas.width = 1100;
-  canvas.height = 760;
+  canvas.width = Math.round(baseW * s);
+  canvas.height = Math.round(baseH * s);
   const ctx = canvas.getContext('2d');
+  if (s !== 1 && typeof ctx.scale === 'function') {
+    ctx.scale(s, s);
+  }
 
   // Background
   ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, baseW, baseH);
 
   // Outer border & subtle decorative frame
   ctx.strokeStyle = "#06152d";
   ctx.lineWidth = 6;
-  ctx.strokeRect(20, 20, canvas.width - 40, canvas.height - 40);
+  ctx.strokeRect(20, 20, baseW - 40, baseH - 40);
 
   ctx.strokeStyle = "#0284c7";
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(28, 28, canvas.width - 56, canvas.height - 56);
+  ctx.strokeRect(28, 28, baseW - 56, baseH - 56);
 
   if (loadedLogo) {
     ctx.save();
@@ -190,18 +196,18 @@ function buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig) 
   ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(50, 150);
-  ctx.lineTo(canvas.width - 50, 150);
+  ctx.lineTo(baseW - 50, 150);
   ctx.stroke();
 
   // Receipt Meta Badge Right
   ctx.fillStyle = "#0284c7";
   ctx.font = "bold 20px monospace";
   ctx.textAlign = "right";
-  ctx.fillText(p.id, canvas.width - 50, 84);
+  ctx.fillText(p.id, baseW - 50, 84);
 
   ctx.fillStyle = "#64748b";
   ctx.font = "13px sans-serif";
-  ctx.fillText("Tanggal: " + formatDateIndo(p.date), canvas.width - 50, 108);
+  ctx.fillText("Tanggal: " + formatDateIndo(p.date), baseW - 50, 108);
   ctx.textAlign = "left";
 
   // Table of Details
@@ -230,7 +236,7 @@ function buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig) 
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(60, startY + 12);
-    ctx.lineTo(canvas.width - 60, startY + 12);
+    ctx.lineTo(baseW - 60, startY + 12);
     ctx.stroke();
 
     startY += 38;
@@ -238,10 +244,10 @@ function buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig) 
 
   // Total Amount Box
   ctx.fillStyle = "#f0fdf4";
-  ctx.fillRect(50, startY + 10, canvas.width - 100, 75);
+  ctx.fillRect(50, startY + 10, baseW - 100, 75);
   ctx.strokeStyle = "#10b981";
   ctx.lineWidth = 2;
-  ctx.strokeRect(50, startY + 10, canvas.width - 100, 75);
+  ctx.strokeRect(50, startY + 10, baseW - 100, 75);
 
   ctx.fillStyle = "#047857";
   ctx.font = "bold 15px sans-serif";
@@ -278,7 +284,7 @@ function buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig) 
   ctx.fillText("Dokumen ini adalah bukti pembayaran sah resmi klub.", 60, botY + 120);
 
   // Cashier Signature + Signature Image
-  const sigCenterX = canvas.width - 175;
+  const sigCenterX = baseW - 175;
   ctx.textAlign = "center";
   ctx.fillStyle = "#475569";
   ctx.font = "13px sans-serif";
@@ -306,7 +312,85 @@ function buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig) 
   return canvas;
 }
 
-function generateReceiptPngBlob(paymentId) {
+function asciiToPdfBytes(str) {
+  const arr = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i++) {
+    arr[i] = str.charCodeAt(i) & 0xff;
+  }
+  return arr;
+}
+
+function base64ToBinaryBytes(b64) {
+  if (typeof atob === 'function') {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      out[i] = bin.charCodeAt(i);
+    }
+    return out;
+  }
+  return asciiToPdfBytes(b64);
+}
+
+// Pure-JS PDF 1.4 binary builder embedding the high-DPI JPEG receipt onto an A5 landscape page
+function buildPdfBytesFromCanvas(canvas) {
+  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
+  const b64Part = (jpegDataUrl && jpegDataUrl.includes(',')) ? jpegDataUrl.split(',')[1] : '';
+  const imgBytes = base64ToBinaryBytes(b64Part);
+
+  const imgW = canvas.width || 1650;
+  const imgH = canvas.height || 1140;
+  const pageW = 595.28;
+  const pageH = Number((pageW * (imgH / imgW)).toFixed(2));
+  const contentStream = `q ${pageW} 0 0 ${pageH} 0 0 cm /Im0 Do Q`;
+
+  const chunks = [];
+  let offset = 0;
+  const offsets = [0];
+
+  const pushBytes = (bytes) => {
+    chunks.push(bytes);
+    offset += bytes.length;
+  };
+  const pushStr = (s) => pushBytes(asciiToPdfBytes(s));
+
+  pushBytes(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
+
+  offsets.push(offset);
+  pushStr("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+
+  offsets.push(offset);
+  pushStr("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+
+  offsets.push(offset);
+  pushStr(`3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`);
+
+  offsets.push(offset);
+  pushStr(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`);
+  pushBytes(imgBytes);
+  pushStr("\nendstream\nendobj\n");
+
+  offsets.push(offset);
+  pushStr(`5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}\nendstream\nendobj\n`);
+
+  const xrefOffset = offset;
+  pushStr(`xref\n0 ${offsets.length}\n`);
+  pushStr("0000000000 65535 f \n");
+  for (let i = 1; i < offsets.length; i++) {
+    pushStr(String(offsets[i]).padStart(10, "0") + " 00000 n \n");
+  }
+  pushStr(`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`);
+
+  const pdfBytes = new Uint8Array(offset);
+  let writePos = 0;
+  chunks.forEach(chunk => {
+    pdfBytes.set(chunk, writePos);
+    writePos += chunk.length;
+  });
+  return pdfBytes;
+}
+
+function generateReceiptPdfBlob(paymentId) {
   return new Promise((resolve) => {
     const p = appState.payments.find(x => x.id === paymentId);
     if (!p) {
@@ -315,50 +399,81 @@ function generateReceiptPngBlob(paymentId) {
     }
     const student = appState.students.find(s => s.id === p.studentId);
     const settings = appState.settings;
-    const fileName = `Kuitansi_${p.id}_${student ? student.name.replace(/\s+/g, '_') : 'Murid'}.png`;
+    const fileName = `Kuitansi_${p.id}_${student ? student.name.replace(/\s+/g, '_') : 'Murid'}.pdf`;
 
     prepareReceiptAssetsAndRun(settings, (loadedLogo, loadedSig) => {
-      const canvas = buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig);
-      if (typeof canvas.toBlob === 'function') {
-        canvas.toBlob((blob) => resolve({ blob, canvas, fileName, payment: p, student }), 'image/png');
-      } else {
-        resolve({ blob: null, canvas, fileName, payment: p, student });
-      }
+      const canvas = buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig, 1.5);
+      const pdfBytes = buildPdfBytesFromCanvas(canvas);
+      const blob = typeof Blob !== 'undefined'
+        ? new Blob([pdfBytes], { type: 'application/pdf' })
+        : { size: pdfBytes.length, type: 'application/pdf', bytes: pdfBytes };
+      resolve({ blob, pdfBytes, canvas, fileName, payment: p, student });
     });
   });
 }
 
-// DIRECT SEND TO WA WITHOUT DOWNLOADING FILE
-function sendReceiptDirectWAFromModal() {
-  if (!activeReceiptPaymentId) return false;
-  if (typeof sendWhatsAppReceipt === 'function') {
-    return sendWhatsAppReceipt(activeReceiptPaymentId);
+function triggerFileBlobDownload(blob, pdfBytes, fileName) {
+  const link = document.createElement('a');
+  link.download = fileName;
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined' && blob instanceof Blob) {
+    const objUrl = URL.createObjectURL(blob);
+    link.href = objUrl;
+    link.click();
+    if (typeof URL.revokeObjectURL === 'function') {
+      setTimeout(() => URL.revokeObjectURL(objUrl), 2500);
+    }
+  } else {
+    link.href = 'data:application/pdf;base64,' + (typeof btoa === 'function' && pdfBytes ? btoa(String.fromCharCode(...pdfBytes.slice(0, 64))) : '');
+    link.click();
   }
-  return false;
 }
 
-// SHARE / COPY RECEIPT IMAGE IN MEMORY WITHOUT SAVING TO STORAGE
-async function shareReceiptImageWithoutSaving() {
-  if (!activeReceiptPaymentId) return false;
+// SEND RECEIPT AS REAL PDF TO WHATSAPP (NO TEXT RECEIPT WALL)
+async function sendReceiptPdfToWhatsApp(paymentId) {
+  const targetId = paymentId || activeReceiptPaymentId;
+  if (!targetId) return false;
+
   const payload = typeof getReceiptWhatsAppPayload === 'function'
-    ? getReceiptWhatsAppPayload(activeReceiptPaymentId)
+    ? getReceiptWhatsAppPayload(targetId)
     : null;
+  if (!payload) return false;
 
-  const result = await generateReceiptPngBlob(activeReceiptPaymentId);
-  if (!result) return false;
-  const { blob, fileName, payment: p } = result;
-  const shareText = payload ? payload.message : `Bukti Pembayaran Resmi ${p.id}`;
+  const result = await generateReceiptPdfBlob(targetId);
+  if (!result || !result.blob) return false;
 
-  if (blob && typeof File !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
+  const { blob, pdfBytes, fileName, payment: p } = result;
+  const shortCaption = payload.message || `Terlampir Kuitansi Resmi Pembayaran SPP (${p.id}) dalam format PDF.`;
+
+  // 1. Optional WA Gateway API (auto sends PDF directly without leaving web app)
+  if (
+    payload.phone &&
+    typeof latestWaGatewayConfig !== 'undefined' &&
+    latestWaGatewayConfig &&
+    latestWaGatewayConfig.enabled &&
+    latestWaGatewayConfig.url &&
+    typeof sendPdfViaWhatsAppGateway === 'function'
+  ) {
     try {
-      const pngFile = new File([blob], fileName, { type: 'image/png' });
-      if (navigator.canShare({ files: [pngFile] })) {
+      showToast(`Mengirim Kuitansi PDF (${fileName}) via WA Gateway...`, "info");
+      await sendPdfViaWhatsAppGateway(payload.phone, shortCaption, blob, fileName, { paymentId: p.id });
+      showToast(`✅ Kuitansi PDF (${fileName}) berhasil dikirim ke WA ${payload.rawPhone}!`, "success");
+      return true;
+    } catch (err) {
+      showToast(`WA Gateway gagal (${err.message}). Beralih ke mode bagikan PDF...`, "error");
+    }
+  }
+
+  // 2. Mobile Share Sheet (shares in-memory PDF directly to WhatsApp without saving to HP storage)
+  if (typeof File !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
+    try {
+      const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
+      if (navigator.canShare({ files: [pdfFile] })) {
         await navigator.share({
-          files: [pngFile],
-          title: `Kuitansi ${p.id}`,
-          text: shareText
+          files: [pdfFile],
+          title: `Kuitansi Resmi ${p.id}`,
+          text: shortCaption
         });
-        showToast("Kuitansi dibagikan langsung tanpa disimpan ke memori perangkat!", "success");
+        showToast("Kuitansi PDF dibagikan langsung ke WhatsApp tanpa disimpan ke penyimpanan!", "success");
         return true;
       }
     } catch (err) {
@@ -366,36 +481,30 @@ async function shareReceiptImageWithoutSaving() {
     }
   }
 
-  // Desktop / non-ShareSheet fallback: copy image straight to clipboard in RAM + open target WA
-  let copiedImage = false;
-  if (blob && typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem !== 'undefined') {
-    try {
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      copiedImage = true;
-    } catch (e) {}
-  }
-
-  if (payload && payload.phone) {
+  // 3. Desktop Fallback (desktop browser cannot attach local PDF straight to wa.me automatically)
+  triggerFileBlobDownload(blob, pdfBytes, fileName);
+  if (payload.phone) {
     window.open(payload.waUrl, '_blank');
-    showToast(
-      copiedImage
-        ? "Gambar kuitansi disalin ke clipboard (tanpa file download)! Tinggal tempel (Ctrl+V) di chat WA."
-        : `Membuka chat WhatsApp tujuan (${payload.rawPhone}) tanpa menyimpan file.`,
-      "success"
-    );
+    showToast(`File ${fileName} siap & chat WA (${payload.rawPhone}) dibuka — tinggal seret/lampirkan file PDF ke chat WA.`, "info");
     return true;
   }
 
-  if (copiedImage) {
-    showToast("Gambar kuitansi disalin ke clipboard (tanpa file download)! Lengkapi nomor WA murid agar bisa langsung membuka chat.", "info");
-    return true;
-  }
-
-  showToast("Nomor WA murid belum terisi. Lengkapi di Data Murid untuk mengirim kuitansi langsung.", "error");
-  return false;
+  showToast(`Kuitansi ${fileName} berhasil dibuat (PDF). Lengkapi No. WA murid untuk membuka chat WA.`, "info");
+  return true;
 }
 
-// DOWNLOAD HD RECEIPT PNG (optional manual download)
+// DOWNLOAD OFFICIAL RECEIPT PDF MANUALLY
+async function downloadReceiptPDF(paymentId) {
+  const targetId = paymentId || activeReceiptPaymentId;
+  if (!targetId) return false;
+  const result = await generateReceiptPdfBlob(targetId);
+  if (!result) return false;
+  triggerFileBlobDownload(result.blob, result.pdfBytes, result.fileName);
+  showToast(`Kuitansi resmi berhasil diunduh (${result.fileName})!`, "success");
+  return true;
+}
+
+// DOWNLOAD HD RECEIPT PNG (optional helper kept for backwards compatibility)
 function downloadReceiptPNG() {
   if (!activeReceiptPaymentId) return;
   const p = appState.payments.find(x => x.id === activeReceiptPaymentId);
@@ -405,7 +514,7 @@ function downloadReceiptPNG() {
   const fileName = `Kuitansi_${p.id}_${student ? student.name.replace(/\s+/g, '_') : 'Murid'}.png`;
 
   prepareReceiptAssetsAndRun(settings, (loadedLogo, loadedSig) => {
-    const canvas = buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig);
+    const canvas = buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig, 1);
     const link = document.createElement('a');
     link.download = fileName;
     link.href = canvas.toDataURL('image/png');

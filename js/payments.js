@@ -91,8 +91,8 @@ function renderPayments() {
             <button class="btn btn-sm btn-primary" title="Cetak Kuitansi Resmi" onclick="openReceiptModal('${p.id}')">
               📄 Kuitansi
             </button>
-            <button class="btn btn-sm btn-whatsapp" title="Kirim Bukti Pembayaran via WhatsApp" onclick="sendWhatsAppReceipt('${p.id}')">
-              📲 Bukti WA
+            <button class="btn btn-sm btn-whatsapp" title="Kirim Kuitansi PDF via WhatsApp" onclick="sendReceiptPdfToWhatsApp('${p.id}')">
+              📄 Kirim PDF WA
             </button>
             <button class="btn btn-sm btn-danger-outline" title="Batalkan / Hapus Transaksi" onclick="confirmDeletePayment('${p.id}')">
               🗑️

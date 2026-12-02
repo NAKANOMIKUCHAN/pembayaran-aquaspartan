@@ -816,6 +816,35 @@ function logWhatsAppReminderHistory(targetCoachName, rawPhone, message, linkUrl,
   }
 }
 
+async function parseWaGatewayResponse(res) {
+  let resJson = null;
+  try {
+    resJson = await res.json();
+  } catch (e) {}
+
+  if (!res.ok || (resJson && resJson.status === false)) {
+    const reason = (resJson && (resJson.reason || resJson.message || resJson.error)) || `HTTP ${res.status}`;
+    throw new Error(reason);
+  }
+  return resJson || { status: true };
+}
+
+function uint8OrBlobToBase64(blobOrBytes) {
+  return new Promise((resolve, reject) => {
+    if (typeof FileReader !== "undefined" && typeof Blob !== "undefined" && blobOrBytes instanceof Blob) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || "");
+        resolve(res.split(",")[1] || "");
+      };
+      reader.onerror = () => reject(new Error("Gagal membaca file PDF."));
+      reader.readAsDataURL(blobOrBytes);
+      return;
+    }
+    resolve("");
+  });
+}
+
 async function dispatchWhatsAppGateway(waPhone, message, targetCoachName, linkUrl) {
   const cfg = latestWaGatewayConfig || {};
   if (!cfg.enabled || !cfg.url) {
@@ -859,16 +888,52 @@ async function dispatchWhatsAppGateway(waPhone, message, targetCoachName, linkUr
   }
 
   const res = await fetch(endpoint, fetchOpts);
-  let resJson = null;
-  try {
-    resJson = await res.json();
-  } catch (e) {}
+  return parseWaGatewayResponse(res);
+}
 
-  if (!res.ok || (resJson && resJson.status === false)) {
-    const reason = (resJson && (resJson.reason || resJson.message || resJson.error)) || `HTTP ${res.status}`;
-    throw new Error(reason);
+async function sendPdfViaWhatsAppGateway(waPhone, caption, pdfBlob, fileName, extraMeta = {}) {
+  const cfg = latestWaGatewayConfig || {};
+  if (!cfg.enabled || !cfg.url) {
+    throw new Error("WA Gateway belum diaktifkan.");
   }
-  return resJson || { status: true };
+
+  const endpoint = String(cfg.url).trim();
+  const token = String(cfg.token || "").trim();
+  const provider = cfg.provider || "fonnte";
+
+  let fetchOpts;
+  if (provider === "fonnte" && typeof FormData !== "undefined") {
+    const fd = new FormData();
+    fd.append("target", waPhone);
+    fd.append("message", caption);
+    fd.append("countryCode", "62");
+    if (pdfBlob) fd.append("file", pdfBlob, fileName);
+    fetchOpts = {
+      method: "POST",
+      headers: token ? { Authorization: token } : {},
+      body: fd
+    };
+  } else {
+    const pdfBase64 = pdfBlob ? await uint8OrBlobToBase64(pdfBlob) : "";
+    fetchOpts = {
+      method: "POST",
+      headers: Object.assign(
+        { "Content-Type": "application/json" },
+        token ? { Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}` } : {}
+      ),
+      body: JSON.stringify(Object.assign({
+        phone: waPhone,
+        target: waPhone,
+        message: caption,
+        filename: fileName,
+        mimeType: "application/pdf",
+        pdfBase64
+      }, extraMeta))
+    };
+  }
+
+  const res = await fetch(endpoint, fetchOpts);
+  return parseWaGatewayResponse(res);
 }
 
 async function openWhatsAppCoachWarning(targetCoachName, rawPhone, loginDate, loginTime, customNote = "") {

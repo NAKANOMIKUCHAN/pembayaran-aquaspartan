@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=11" />
+  <link rel="stylesheet" href="css/app.css?v=12" />
 </head>
 <body class="auth-locked">
 
@@ -1161,9 +1161,8 @@
       <div class="modal-footer no-print">
         <button class="btn btn-outline" onclick="closeModal('receipt-modal')">Tutup</button>
         <button class="btn btn-outline" onclick="printReceipt()">🖨️ Cetak</button>
-        <button class="btn btn-whatsapp" onclick="sendReceiptDirectWAFromModal()">📲 Kirim Kuitansi ke Nomor WA</button>
-        <button class="btn btn-primary" onclick="shareReceiptImageWithoutSaving()">📤 Bagikan Gambar (Tanpa Simpan)</button>
-        <button class="btn btn-outline btn-sm" onclick="downloadReceiptPNG()" title="Simpan file gambar PNG manual jika diperlukan">📥 Simpan PNG</button>
+        <button class="btn btn-whatsapp" onclick="sendReceiptPdfToWhatsApp()">📄 Kirim Kuitansi PDF ke WA</button>
+        <button class="btn btn-primary" onclick="downloadReceiptPDF()">📥 Unduh PDF</button>
       </div>
     </div>
   </div>
@@ -1228,18 +1227,18 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=11"></script>
-  <script src="js/signature-data.js?v=11"></script>
-  <script src="js/firebase-auth.js?v=11"></script>
-  <script src="js/coach-monitor.js?v=11"></script>
-  <script src="js/app.js?v=11"></script>
-  <script src="js/students.js?v=11"></script>
-  <script src="js/payments.js?v=11"></script>
-  <script src="js/attendance.js?v=11"></script>
-  <script src="js/reports.js?v=11"></script>
-  <script src="js/receipt-card.js?v=11"></script>
-  <script src="js/whatsapp.js?v=11"></script>
-  <script src="js/settings.js?v=11"></script>
+  <script src="js/logo-data.js?v=12"></script>
+  <script src="js/signature-data.js?v=12"></script>
+  <script src="js/firebase-auth.js?v=12"></script>
+  <script src="js/coach-monitor.js?v=12"></script>
+  <script src="js/app.js?v=12"></script>
+  <script src="js/students.js?v=12"></script>
+  <script src="js/payments.js?v=12"></script>
+  <script src="js/attendance.js?v=12"></script>
+  <script src="js/reports.js?v=12"></script>
+  <script src="js/receipt-card.js?v=12"></script>
+  <script src="js/whatsapp.js?v=12"></script>
+  <script src="js/settings.js?v=12"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

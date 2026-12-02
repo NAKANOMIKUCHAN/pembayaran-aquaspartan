@@ -53,44 +53,38 @@ Terima kasih atas kepercayaannya bersama ${s.clubName}. Salam olahraga & sehat s
   showToast(`Membuka WhatsApp untuk mengirim tagihan ${student.name}...`, "info");
 }
 
-// 2. PAYMENT RECEIPT CONFIRMATION (BUKTI PEMBAYARAN SPP)
+// 2. PAYMENT RECEIPT CONFIRMATION (SHORT INTRO FOR PDF RECEIPT)
+function getReceiptPdfShortCaption(paymentId) {
+  const p = appState.payments.find(x => x.id === paymentId);
+  if (!p) return "";
+  const student = appState.students.find(s => s.id === p.studentId);
+  const s = appState.settings;
+  const parentName = student ? (student.parent || 'Orang Tua / Wali') : 'Orang Tua / Wali';
+  const studentName = student ? student.name : p.studentId;
+  return `Halo Bapak/Ibu *${parentName}*, terlampir Kuitansi Resmi Pembayaran SPP (${p.id}) ananda *${studentName}* bulan *${formatMonthLabel(p.month)}* dalam format PDF dari *${s.clubName}*. Terima kasih! 🙏`;
+}
+
 function getReceiptWhatsAppPayload(paymentId) {
   const p = appState.payments.find(x => x.id === paymentId);
   if (!p) return null;
   const student = appState.students.find(s => s.id === p.studentId);
-  const s = appState.settings;
-
   const phone = student ? formatPhoneForWA(student.phone) : "";
-  const msg =
-`*BUKTI PEMBAYARAN RESMI (KUITANSI)*
-*${s.clubName.toUpperCase()}*
-----------------------------------------
-Yth. *${student ? (student.parent || 'Orang Tua / Wali') : 'Orang Tua / Wali'}*
-Orang tua dari: *${student ? student.name : p.studentId}* (ID: ${student ? student.id : p.studentId})
-
-Alhamdulillah, pembayaran SPP les renang telah kami terima dengan rincian sbb:
-🧾 *No. Kuitansi:* *${p.id}*
-📅 *Tanggal Bayar:* ${formatDateIndo(p.date)}
-🏊 *Bulan Iuran:* ${formatMonthLabel(p.month)}
-💵 *Jumlah Diterima:* *${formatRupiah(p.amount)}*
-💳 *Metode:* ${p.method || 'Transfer'}
-📝 *Catatan:* ${p.note || 'Lunas'}
-✅ *Status:* *LUNAS*
-
-Dokumen resmi sah diterbitkan oleh ${s.clubName}.
-Terima kasih telah mempercayakan latihan renang ananda bersama kami. 🙏`;
+  const shortCaption = getReceiptPdfShortCaption(paymentId);
 
   return {
     payment: p,
     student,
     phone,
     rawPhone: student ? (student.phone || "") : "",
-    message: msg,
-    waUrl: phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : ""
+    message: shortCaption,
+    waUrl: phone ? `https://wa.me/${phone}?text=${encodeURIComponent(shortCaption)}` : ""
   };
 }
 
 function sendWhatsAppReceipt(paymentId) {
+  if (typeof sendReceiptPdfToWhatsApp === 'function') {
+    return sendReceiptPdfToWhatsApp(paymentId);
+  }
   const payload = getReceiptWhatsAppPayload(paymentId);
   if (!payload) return false;
   if (!payload.phone) {
@@ -99,7 +93,7 @@ function sendWhatsAppReceipt(paymentId) {
   }
 
   window.open(payload.waUrl, '_blank');
-  showToast(`Membuka WhatsApp untuk mengirim kuitansi ${payload.payment.id} ke ${payload.rawPhone}...`, "info");
+  showToast(`Membuka WhatsApp untuk kuitansi PDF ${payload.payment.id}...`, "info");
   return true;
 }
 
