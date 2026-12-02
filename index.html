@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=14" />
+  <link rel="stylesheet" href="css/app.css?v=15" />
 </head>
 <body class="auth-locked">
 
@@ -493,9 +493,12 @@
             <h2>📅 Presensi & Kehadiran Sesi Latihan</h2>
             <p>Catat kehadiran atlet di setiap jadwal latihan kolam renang secara cepat.</p>
           </div>
-          <div style="display:flex;gap:10px;">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button class="btn btn-success" onclick="markAllPresent()">
               ✓ Tandai Semua Hadir
+            </button>
+            <button type="button" class="btn btn-danger-outline admin-only" onclick="cancelAllSessionAttendance()" title="Batalkan seluruh absensi pada sesi &amp; tanggal terpilih">
+              🗑️ Batalkan Semua Sesi Ini
             </button>
           </div>
         </div>
@@ -1253,18 +1256,18 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=14"></script>
-  <script src="js/signature-data.js?v=14"></script>
-  <script src="js/firebase-auth.js?v=14"></script>
-  <script src="js/coach-monitor.js?v=14"></script>
-  <script src="js/app.js?v=14"></script>
-  <script src="js/students.js?v=14"></script>
-  <script src="js/payments.js?v=14"></script>
-  <script src="js/attendance.js?v=14"></script>
-  <script src="js/reports.js?v=14"></script>
-  <script src="js/receipt-card.js?v=14"></script>
-  <script src="js/whatsapp.js?v=14"></script>
-  <script src="js/settings.js?v=14"></script>
+  <script src="js/logo-data.js?v=15"></script>
+  <script src="js/signature-data.js?v=15"></script>
+  <script src="js/firebase-auth.js?v=15"></script>
+  <script src="js/coach-monitor.js?v=15"></script>
+  <script src="js/app.js?v=15"></script>
+  <script src="js/students.js?v=15"></script>
+  <script src="js/payments.js?v=15"></script>
+  <script src="js/attendance.js?v=15"></script>
+  <script src="js/reports.js?v=15"></script>
+  <script src="js/receipt-card.js?v=15"></script>
+  <script src="js/whatsapp.js?v=15"></script>
+  <script src="js/settings.js?v=15"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

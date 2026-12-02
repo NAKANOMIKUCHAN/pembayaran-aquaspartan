@@ -57,8 +57,10 @@ function renderAttendance() {
     return;
   }
 
+  const canCancel = typeof isAdminRole === "function" ? isAdminRole() : true;
   container.innerHTML = activeStudents.map(s => {
     const currentStatus = normalizeAttendanceStatusLabel(sessionRecord.records[s.id]);
+    const isMarked = currentStatus !== 'Belum Diabsen';
     return `
       <div class="attendance-card">
         <div>
@@ -83,6 +85,11 @@ function renderAttendance() {
               ✕ Tidak Hadir
             </button>
           </div>
+          ${canCancel && isMarked ? `
+            <button type="button" class="att-cancel-btn admin-only" onclick="cancelStudentAttendance('${s.id}')" title="Batalkan status absen murid ini">
+              ↺ Batalkan Absen (Salah Pencet)
+            </button>
+          ` : ''}
         </div>
       </div>
     `;
@@ -123,6 +130,55 @@ function setAttendanceStatus(studentId, status) {
   session.records[studentId] = status;
   saveState();
   renderAttendance();
+  if (typeof renderCoachMonitorPanel === "function") renderCoachMonitorPanel();
+}
+
+function cancelStudentAttendance(studentId) {
+  if (typeof isAdminRole === "function" && !isAdminRole()) {
+    showToast("Hanya Admin yang dapat membatalkan absensi murid.", "error");
+    return false;
+  }
+
+  const session = appState.attendance.find(a => a.date === currentAttendanceDate && a.session === currentAttendanceSession);
+  if (!session || !session.records || !session.records[studentId]) {
+    return false;
+  }
+
+  delete session.records[studentId];
+  if (Object.keys(session.records).length === 0) {
+    appState.attendance = appState.attendance.filter(a => a !== session);
+  }
+
+  saveState();
+  renderAttendance();
+  if (typeof renderCoachMonitorPanel === "function") renderCoachMonitorPanel();
+  showToast("Absen murid dibatalkan (dikembalikan ke Belum Diabsen).", "info");
+  return true;
+}
+
+function cancelAllSessionAttendance() {
+  if (typeof isAdminRole === "function" && !isAdminRole()) {
+    showToast("Hanya Admin yang dapat membatalkan sesi absensi.", "error");
+    return false;
+  }
+
+  const session = appState.attendance.find(a => a.date === currentAttendanceDate && a.session === currentAttendanceSession);
+  if (!session || !session.records || Object.keys(session.records).length === 0) {
+    showToast("Belum ada data absensi pada sesi dan tanggal ini.", "info");
+    return false;
+  }
+
+  const dateLabel = typeof formatDateIndo === "function" ? formatDateIndo(currentAttendanceDate) : currentAttendanceDate;
+  if (!confirm(`Batalkan & hapus seluruh absensi pada sesi ${currentAttendanceSession} (${dateLabel})?`)) {
+    return false;
+  }
+
+  appState.attendance = appState.attendance.filter(a => !(a.date === currentAttendanceDate && a.session === currentAttendanceSession));
+  saveState();
+  renderAttendance();
+  if (typeof renderCoachMonitorPanel === "function") renderCoachMonitorPanel();
+  showToast(`Seluruh absensi sesi ${currentAttendanceSession} telah dibatalkan.`, "info");
+  return true;
 }
 
 function markAllPresent() {
@@ -148,12 +204,13 @@ function markAllPresent() {
   saveState();
   showToast(`Semua murid aktif ditandai HADIR untuk sesi ${currentAttendanceSession}!`, "success");
   renderAttendance();
+  if (typeof renderCoachMonitorPanel === "function") renderCoachMonitorPanel();
 }
 
 function onAttendanceFilterChange() {
   const d = document.getElementById('att-date-input');
-  if (d) currentAttendanceDate = d.value;
+  if (d && d.value) currentAttendanceDate = d.value;
   const s = document.getElementById('att-session-select');
-  if (s) currentAttendanceSession = s.value;
+  if (s && s.value) currentAttendanceSession = s.value;
   renderAttendance();
 }
