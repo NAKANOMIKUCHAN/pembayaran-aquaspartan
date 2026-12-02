@@ -1684,6 +1684,63 @@ body:not(.role-pelatih) .pelatih-only {
   display: none !important;
 }
 
+body:not(.coach-checkin-pending) #coach-checkin-screen {
+  display: none !important;
+}
+
+body.coach-checkin-pending .app-nav,
+body.coach-checkin-pending .main-wrapper {
+  display: none !important;
+}
+
+.coach-checkin-screen {
+  min-height: calc(100vh - 90px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.coach-checkin-card {
+  width: 100%;
+  max-width: 480px;
+  background: #ffffff;
+  border-radius: var(--radius-xl);
+  padding: 32px 26px;
+  text-align: center;
+  border: 1.5px solid #bbf7d0;
+  box-shadow: 0 20px 44px rgba(6, 21, 45, 0.12);
+}
+
+.coach-checkin-icon {
+  width: 78px;
+  height: 78px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  font-size: 2.6rem;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 24px rgba(16, 185, 129, 0.35);
+}
+
+.coach-checkin-meta {
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  text-align: left;
+  font-size: 0.84rem;
+  color: var(--slate-700);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 18px 0 22px;
+}
+
 .dash-coach-strip {
   display: flex;
   align-items: center;

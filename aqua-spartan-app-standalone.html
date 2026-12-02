@@ -1700,6 +1700,63 @@ body:not(.role-pelatih) .pelatih-only {
   display: none !important;
 }
 
+body:not(.coach-checkin-pending) #coach-checkin-screen {
+  display: none !important;
+}
+
+body.coach-checkin-pending .app-nav,
+body.coach-checkin-pending .main-wrapper {
+  display: none !important;
+}
+
+.coach-checkin-screen {
+  min-height: calc(100vh - 90px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.coach-checkin-card {
+  width: 100%;
+  max-width: 480px;
+  background: #ffffff;
+  border-radius: var(--radius-xl);
+  padding: 32px 26px;
+  text-align: center;
+  border: 1.5px solid #bbf7d0;
+  box-shadow: 0 20px 44px rgba(6, 21, 45, 0.12);
+}
+
+.coach-checkin-icon {
+  width: 78px;
+  height: 78px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  font-size: 2.6rem;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 24px rgba(16, 185, 129, 0.35);
+}
+
+.coach-checkin-meta {
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  text-align: left;
+  font-size: 0.84rem;
+  color: var(--slate-700);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 18px 0 22px;
+}
+
 .dash-coach-strip {
   display: flex;
   align-items: center;
@@ -2126,6 +2183,31 @@ body:not(.role-pelatih) .pelatih-only {
       </div>
     </div>
   </nav>
+
+  <!-- ========================================================================
+       COACH CHECK-IN CONFIRMATION SCREEN (SEBELUM MASUK DATA MURID)
+       ======================================================================== -->
+  <section id="coach-checkin-screen" class="coach-checkin-screen no-print">
+    <div class="coach-checkin-card">
+      <div class="coach-checkin-icon" aria-hidden="true">✓</div>
+      <h2 style="font-size:1.35rem;font-weight:800;color:var(--navy-950);margin-bottom:6px;">
+        Selamat, Anda Berhasil Absen!
+      </h2>
+      <p style="font-size:0.86rem;color:var(--slate-600);margin:0;">
+        Kehadiran Anda telah tercatat ke sistem database Admin dengan status <strong style="color:var(--emerald-600);">Sudah Absen</strong>.
+      </p>
+
+      <div class="coach-checkin-meta">
+        <div><strong>Nama Pelatih:</strong> <span id="checkin-coach-name">-</span></div>
+        <div><strong>Waktu Absen:</strong> <span id="checkin-coach-datetime">-</span></div>
+        <div><strong>Lokasi:</strong> <span id="checkin-coach-location">Mendeteksi lokasi...</span></div>
+      </div>
+
+      <button type="button" class="btn btn-success btn-lg" style="width:100%;" onclick="proceedFromCoachCheckinToStudents()">
+        🏊 Lanjut ke Data Murid &amp; Absensi →
+      </button>
+    </div>
+  </section>
 
   <!-- ========================================================================
        MAIN CONTENT CONTAINER
@@ -2714,25 +2796,28 @@ body:not(.role-pelatih) .pelatih-only {
 
             <div class="form-group">
               <label class="form-label">Nama Tempat Kolam Renang:</label>
-              <input type="text" id="set-pool-name" class="input-control" placeholder="Contoh: Kolam Renang Utama Aqua Spartan" />
+              <input type="text" id="set-pool-name" class="input-control" placeholder="Kolam Renang Oasis Swimming Pool" />
             </div>
             <div class="form-group">
               <label class="form-label">Titik Koordinat atau Link Google Maps Kolam:</label>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <input type="text" id="set-pool-coords" class="input-control" style="flex:1;min-width:190px;" placeholder="Contoh: -6.917464, 107.619123 atau paste link Maps" />
+                <input type="text" id="set-pool-coords" class="input-control" style="flex:1;min-width:190px;" placeholder="-6.458983, 106.829723 atau paste link Maps" />
                 <button type="button" class="btn btn-sm btn-outline" onclick="useCurrentGpsForPoolLocation()">
                   📍 Ambil GPS Saat Ini
+                </button>
+                <button type="button" class="btn btn-sm btn-outline" onclick="geocodePoolFromAddressInput()">
+                  🔍 Cari dari Alamat
                 </button>
               </div>
             </div>
             <div class="form-grid" style="gap:10px;">
               <div class="form-group">
                 <label class="form-label">Radius Area Kolam (Meter):</label>
-                <input type="number" id="set-pool-radius" class="input-control" min="20" max="5000" value="200" />
+                <input type="number" id="set-pool-radius" class="input-control" min="20" max="5000" value="250" />
               </div>
               <div class="form-group">
                 <label class="form-label">Alamat Lokasi Kolam:</label>
-                <input type="text" id="set-pool-address" class="input-control" placeholder="Terisi otomatis / manual" />
+                <input type="text" id="set-pool-address" class="input-control" placeholder="Jalan Al-Hawi Kav. Henkel, Pd. Rajeg, Cibinong..." />
               </div>
             </div>
 
@@ -3719,13 +3804,13 @@ function handleCoachLoginSubmit(event) {
     savePendingCoachLoginLog(logEntry);
   }
 
-  unlockAppShell(session);
+  unlockAppShell(session, { showCoachCheckin: true, logEntry });
 
   if (logEntry && typeof startCoachLocationAndLogSync === "function") {
     startCoachLocationAndLogSync(logEntry);
   }
 
-  showToast(`Masuk sebagai ${session.displayName} (Absensi Latihan).`, "success");
+  showToast(`Selamat, ${session.displayName}! Anda berhasil absen masuk.`, "success");
 }
 
 function updateLoggedUserUI(session) {
@@ -3758,12 +3843,13 @@ function applyRoleVisibility(session) {
   }
 }
 
-function unlockAppShell(session) {
+function unlockAppShell(session, opts = {}) {
   document.body.classList.remove("auth-locked");
   updateLoggedUserUI(session);
   applyRoleVisibility(session);
 
   if (session.roleType === "admin") {
+    document.body.classList.remove("coach-checkin-pending");
     if (typeof initStorage === "function") initStorage();
     if (typeof updatePeriodUI === "function") updatePeriodUI();
     if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
@@ -3775,6 +3861,11 @@ function unlockAppShell(session) {
     if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
     if (typeof renderAttendance === "function") renderAttendance();
     if (typeof switchTab === "function") switchTab("attendance");
+    if (opts.showCoachCheckin && typeof showCoachCheckinConfirmationScreen === "function") {
+      showCoachCheckinConfirmationScreen(session, opts.logEntry || null);
+    } else {
+      document.body.classList.remove("coach-checkin-pending");
+    }
   }
 
   startFirebaseRealtimeSync();
@@ -3803,7 +3894,7 @@ function forceLogout(reason) {
     resetMemoryStateForLock();
   }
 
-  document.body.classList.remove("role-admin", "role-pelatih");
+  document.body.classList.remove("role-admin", "role-pelatih", "coach-checkin-pending");
   document.body.classList.add("auth-locked");
   const pwInput = document.getElementById("login-password");
   if (pwInput) pwInput.value = "";
@@ -3888,6 +3979,9 @@ function applyRemoteFirebaseData(remote) {
   // Admin mode: full business state sync
   const mergedSettings = Object.assign({}, baseSettings, rawSettings);
   mergedSettings.logo = resolveLogo(rawSettings.logo);
+  if (typeof applyPoolLocationDefaults === "function") {
+    applyPoolLocationDefaults(mergedSettings);
+  }
 
   const defaultPackages = (typeof DEFAULT_STATE !== "undefined" && DEFAULT_STATE.packages) ? DEFAULT_STATE.packages : [];
 
@@ -4425,6 +4519,9 @@ function createCoachLoginRecord(coachName, coachPhone = "") {
     coachName: cleanName,
     coachSlug: toCoachSlug(cleanName),
     coachPhone: cleanPhone,
+    coachCheckinStatus: "Sudah Absen",
+    loginCheckinAt: now.getTime(),
+    loginCheckinTime: loginTime,
     loginDate,
     loginTime,
     loginAt: now.getTime(),
@@ -4443,6 +4540,33 @@ function createCoachLoginRecord(coachName, coachPhone = "") {
     accuracy: null,
     mapUrl: ""
   };
+}
+
+function showCoachCheckinConfirmationScreen(session, logEntry) {
+  const nameEl = document.getElementById("checkin-coach-name");
+  const dtEl = document.getElementById("checkin-coach-datetime");
+  const locEl = document.getElementById("checkin-coach-location");
+
+  const displayDate = logEntry && logEntry.loginDate
+    ? (typeof formatDateIndo === "function" ? formatDateIndo(logEntry.loginDate) : logEntry.loginDate)
+    : getLocalTodaySafe();
+  const displayTime = (logEntry && logEntry.loginTime) || getLocalClockSafe();
+
+  if (nameEl) nameEl.textContent = (session && session.displayName) || (logEntry && logEntry.coachName) || "Pelatih";
+  if (dtEl) dtEl.textContent = `${displayDate} • Jam ${displayTime}`;
+  if (locEl) locEl.textContent = (logEntry && logEntry.locationText) || "Mendeteksi lokasi perangkat...";
+
+  if (typeof document !== "undefined" && document.body && document.body.classList) {
+    document.body.classList.add("coach-checkin-pending");
+  }
+}
+
+function proceedFromCoachCheckinToStudents() {
+  if (typeof document !== "undefined" && document.body && document.body.classList) {
+    document.body.classList.remove("coach-checkin-pending");
+  }
+  if (typeof renderAttendance === "function") renderAttendance();
+  if (typeof switchTab === "function") switchTab("attendance");
 }
 
 function loadPendingCoachLoginLog() {
@@ -4503,6 +4627,10 @@ function updateCoachLogLocationFields(entry, patch) {
   if (pending && pending.id === entry.id) {
     Object.assign(pending, patch);
     savePendingCoachLoginLog(pending);
+  }
+  const checkinLocEl = typeof document !== "undefined" ? document.getElementById("checkin-coach-location") : null;
+  if (checkinLocEl && entry.locationText) {
+    checkinLocEl.textContent = entry.locationText;
   }
   if (typeof firebaseDb !== "undefined" && firebaseDb && isFirebaseConnected) {
     firebaseDb.ref(`${COACH_LOGINS_PATH}/${entry.loginDate}/${entry.id}`).update(patch).catch(() => {});
@@ -4745,11 +4873,12 @@ function renderCoachMonitorPanel() {
   const countEl = document.getElementById("stat-coach-logins-count");
   const devCountEl = document.getElementById("stat-coach-devices-count");
   const attStatusEl = document.getElementById("stat-coach-att-status");
+  const checkedInCount = logs.filter(l => l.coachCheckinStatus === "Sudah Absen" || Boolean(l.loginCheckinAt) || Boolean(l.loginTime)).length;
 
   if (countEl) countEl.textContent = `${logs.length} Kali Masuk`;
   if (devCountEl) devCountEl.textContent = `${uniqueDevices.size} Perangkat`;
   if (attStatusEl) {
-    attStatusEl.textContent = attSessions.length > 0 ? `${attSessions.length} Sesi Terisi` : "Belum Ada Absen";
+    attStatusEl.textContent = checkedInCount > 0 ? `${checkedInCount} Pelatih Sudah Absen` : "Belum Ada Absen";
   }
 
   // Populate quick WA form coach target dropdown
@@ -4803,9 +4932,13 @@ function renderCoachMonitorPanel() {
     const coachAttMatch = attSessions.some(a =>
       String(a.coach || "").trim().toLowerCase() === String(l.coachName || "").trim().toLowerCase()
     );
-    const attDone = Boolean(l.lastAttendanceAt) || coachAttMatch;
-    const attBadge = attDone
-      ? `<span class="badge badge-paid">✓ Sudah Absen${l.lastAttendanceTime ? ` (${escapeMonitorHtml(l.lastAttendanceTime)})` : ""}</span>`
+    const coachCheckedIn = l.coachCheckinStatus === "Sudah Absen" || Boolean(l.loginCheckinAt) || Boolean(l.loginTime);
+    const studentAttDone = Boolean(l.lastAttendanceAt) || coachAttMatch;
+    const attBadge = coachCheckedIn
+      ? `<span class="badge badge-paid">✓ Sudah Absen${l.loginCheckinTime || l.loginTime ? ` (${escapeMonitorHtml(l.loginCheckinTime || l.loginTime)})` : ""}</span>
+         <div style="font-size:0.72rem;color:${studentAttDone ? "var(--emerald-600)" : "var(--slate-500)"};margin-top:4px;font-weight:600;">
+           ${studentAttDone ? `📋 Absen murid terisi${l.lastAttendanceTime ? ` (${escapeMonitorHtml(l.lastAttendanceTime)})` : ""}` : "📋 Belum input daftar murid"}
+         </div>`
       : `<span class="badge badge-unpaid">⏳ Belum Absen</span>`;
 
     const mapBtn = l.mapUrl
@@ -5351,18 +5484,51 @@ function populateYearSelect(selectEl, includeAll = false, allLabel = "Semua Tahu
   }
 }
 
+const DEFAULT_OFFICIAL_POOL = {
+  poolName: "Kolam Renang Oasis Swimming Pool",
+  poolAddress: "Jalan Al-Hawi Kav. Henkel, RT.01/RW.08, Pd. Rajeg, Kec. Cibinong, Kabupaten Bogor, Jawa Barat 16914",
+  poolLat: -6.458983,
+  poolLng: 106.829723,
+  poolRadiusMeters: 250
+};
+
+function applyPoolLocationDefaults(settingsObj) {
+  if (!settingsObj || typeof settingsObj !== 'object') return settingsObj;
+  const legacyAddr = "Jl. Kolam Renang Utama No. 12, Kompleks Olahraga";
+  if (!settingsObj.address || settingsObj.address === legacyAddr) {
+    settingsObj.address = DEFAULT_OFFICIAL_POOL.poolAddress;
+  }
+  if (!settingsObj.poolName) settingsObj.poolName = DEFAULT_OFFICIAL_POOL.poolName;
+  if (!settingsObj.poolAddress) settingsObj.poolAddress = DEFAULT_OFFICIAL_POOL.poolAddress;
+  if (!Number.isFinite(Number(settingsObj.poolRadiusMeters)) || Number(settingsObj.poolRadiusMeters) <= 0) {
+    settingsObj.poolRadiusMeters = DEFAULT_OFFICIAL_POOL.poolRadiusMeters;
+  }
+  const hasLat = settingsObj.poolLat !== null && settingsObj.poolLat !== undefined && settingsObj.poolLat !== '' && Number.isFinite(Number(settingsObj.poolLat));
+  const hasLng = settingsObj.poolLng !== null && settingsObj.poolLng !== undefined && settingsObj.poolLng !== '' && Number.isFinite(Number(settingsObj.poolLng));
+  if (!hasLat || !hasLng) {
+    settingsObj.poolLat = DEFAULT_OFFICIAL_POOL.poolLat;
+    settingsObj.poolLng = DEFAULT_OFFICIAL_POOL.poolLng;
+  }
+  return settingsObj;
+}
+
 const DEFAULT_STATE = {
   activeMonth: getCurrentYearMonth(),
   settings: {
     clubName: "Aqua Spartan Swimming Club",
-    address: "Jl. Kolam Renang Utama No. 12, Kompleks Olahraga",
+    address: DEFAULT_OFFICIAL_POOL.poolAddress,
     phone: "0812-3456-7890",
     adminName: "Coach / Admin Aqua Spartan",
     bankBCA: "123-456-7890 a.n Aqua Spartan Club",
     bankMandiri: "123-00-9876543-2 a.n Aqua Spartan Club",
     bankBRI: "0012-01-002345-50-1 a.n Aqua Spartan Club",
     qrisInfo: "Tersedia QRIS Kasir di Meja Pendaftaran",
-    logo: getClubLogoSrc()
+    logo: getClubLogoSrc(),
+    poolName: DEFAULT_OFFICIAL_POOL.poolName,
+    poolAddress: DEFAULT_OFFICIAL_POOL.poolAddress,
+    poolLat: DEFAULT_OFFICIAL_POOL.poolLat,
+    poolLng: DEFAULT_OFFICIAL_POOL.poolLng,
+    poolRadiusMeters: DEFAULT_OFFICIAL_POOL.poolRadiusMeters
   },
   packages: [
     { name: "Pemula", fee: 300000 },
@@ -5452,6 +5618,7 @@ function initStorage() {
       if (savedMonth) appState.activeMonth = savedMonth;
       appState.settings = Object.assign({}, DEFAULT_STATE.settings, parsed.settings || {});
       appState.settings.logo = getClubLogoSrc(appState.settings.logo);
+      applyPoolLocationDefaults(appState.settings);
       appState.packages = Array.isArray(parsed.packages) && parsed.packages.length > 0
         ? parsed.packages
         : JSON.parse(JSON.stringify(DEFAULT_STATE.packages));
@@ -7804,6 +7971,48 @@ function useCurrentGpsForPoolLocation() {
     },
     { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
   );
+}
+
+async function geocodePoolFromAddressInput() {
+  const addrInput = (document.getElementById('set-pool-address')?.value || '').trim();
+  const poolName = (document.getElementById('set-pool-name')?.value || '').trim();
+  const query = [poolName, addrInput].filter(Boolean).join(', ');
+  if (!query) {
+    showToast("Isi nama atau alamat kolam terlebih dahulu!", "error");
+    return false;
+  }
+
+  showToast("Mencari koordinat dari alamat kolam...", "info");
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=id&q=${encodeURIComponent(query)}`;
+    const data = typeof fetchJsonWithTimeout === 'function'
+      ? await fetchJsonWithTimeout(url, 6000)
+      : await fetch(url).then(r => r.ok ? r.json() : null);
+
+    if (!Array.isArray(data) || data.length === 0 || !data[0].lat || !data[0].lon) {
+      showToast("Alamat detail belum ditemukan otomatis — gunakan tombol Ambil GPS Saat Ini saat di kolam.", "info");
+      return false;
+    }
+
+    const lat = Number(Number(data[0].lat).toFixed(6));
+    const lng = Number(Number(data[0].lon).toFixed(6));
+    const coordsEl = document.getElementById('set-pool-coords');
+    if (coordsEl) coordsEl.value = `${lat}, ${lng}`;
+
+    appState.settings.poolLat = lat;
+    appState.settings.poolLng = lng;
+    if (poolName) appState.settings.poolName = poolName;
+    if (addrInput) appState.settings.poolAddress = addrInput;
+    appState.settings.poolRadiusMeters = Math.max(20, parseInt(document.getElementById('set-pool-radius')?.value, 10) || 250);
+
+    saveState();
+    if (typeof renderCoachMonitorPanel === 'function') renderCoachMonitorPanel();
+    showToast(`✅ Koordinat kolam ditemukan & disimpan (${lat}, ${lng})!`, "success");
+    return true;
+  } catch (err) {
+    showToast("Gagal mencari alamat kolam.", "error");
+    return false;
+  }
 }
 
 function renderWaGatewaySettingsInputs(options = {}) {

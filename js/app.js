@@ -104,18 +104,51 @@ function populateYearSelect(selectEl, includeAll = false, allLabel = "Semua Tahu
   }
 }
 
+const DEFAULT_OFFICIAL_POOL = {
+  poolName: "Kolam Renang Oasis Swimming Pool",
+  poolAddress: "Jalan Al-Hawi Kav. Henkel, RT.01/RW.08, Pd. Rajeg, Kec. Cibinong, Kabupaten Bogor, Jawa Barat 16914",
+  poolLat: -6.458983,
+  poolLng: 106.829723,
+  poolRadiusMeters: 250
+};
+
+function applyPoolLocationDefaults(settingsObj) {
+  if (!settingsObj || typeof settingsObj !== 'object') return settingsObj;
+  const legacyAddr = "Jl. Kolam Renang Utama No. 12, Kompleks Olahraga";
+  if (!settingsObj.address || settingsObj.address === legacyAddr) {
+    settingsObj.address = DEFAULT_OFFICIAL_POOL.poolAddress;
+  }
+  if (!settingsObj.poolName) settingsObj.poolName = DEFAULT_OFFICIAL_POOL.poolName;
+  if (!settingsObj.poolAddress) settingsObj.poolAddress = DEFAULT_OFFICIAL_POOL.poolAddress;
+  if (!Number.isFinite(Number(settingsObj.poolRadiusMeters)) || Number(settingsObj.poolRadiusMeters) <= 0) {
+    settingsObj.poolRadiusMeters = DEFAULT_OFFICIAL_POOL.poolRadiusMeters;
+  }
+  const hasLat = settingsObj.poolLat !== null && settingsObj.poolLat !== undefined && settingsObj.poolLat !== '' && Number.isFinite(Number(settingsObj.poolLat));
+  const hasLng = settingsObj.poolLng !== null && settingsObj.poolLng !== undefined && settingsObj.poolLng !== '' && Number.isFinite(Number(settingsObj.poolLng));
+  if (!hasLat || !hasLng) {
+    settingsObj.poolLat = DEFAULT_OFFICIAL_POOL.poolLat;
+    settingsObj.poolLng = DEFAULT_OFFICIAL_POOL.poolLng;
+  }
+  return settingsObj;
+}
+
 const DEFAULT_STATE = {
   activeMonth: getCurrentYearMonth(),
   settings: {
     clubName: "Aqua Spartan Swimming Club",
-    address: "Jl. Kolam Renang Utama No. 12, Kompleks Olahraga",
+    address: DEFAULT_OFFICIAL_POOL.poolAddress,
     phone: "0812-3456-7890",
     adminName: "Coach / Admin Aqua Spartan",
     bankBCA: "123-456-7890 a.n Aqua Spartan Club",
     bankMandiri: "123-00-9876543-2 a.n Aqua Spartan Club",
     bankBRI: "0012-01-002345-50-1 a.n Aqua Spartan Club",
     qrisInfo: "Tersedia QRIS Kasir di Meja Pendaftaran",
-    logo: getClubLogoSrc()
+    logo: getClubLogoSrc(),
+    poolName: DEFAULT_OFFICIAL_POOL.poolName,
+    poolAddress: DEFAULT_OFFICIAL_POOL.poolAddress,
+    poolLat: DEFAULT_OFFICIAL_POOL.poolLat,
+    poolLng: DEFAULT_OFFICIAL_POOL.poolLng,
+    poolRadiusMeters: DEFAULT_OFFICIAL_POOL.poolRadiusMeters
   },
   packages: [
     { name: "Pemula", fee: 300000 },
@@ -205,6 +238,7 @@ function initStorage() {
       if (savedMonth) appState.activeMonth = savedMonth;
       appState.settings = Object.assign({}, DEFAULT_STATE.settings, parsed.settings || {});
       appState.settings.logo = getClubLogoSrc(appState.settings.logo);
+      applyPoolLocationDefaults(appState.settings);
       appState.packages = Array.isArray(parsed.packages) && parsed.packages.length > 0
         ? parsed.packages
         : JSON.parse(JSON.stringify(DEFAULT_STATE.packages));

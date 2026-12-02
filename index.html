@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=12" />
+  <link rel="stylesheet" href="css/app.css?v=13" />
 </head>
 <body class="auth-locked">
 
@@ -181,6 +181,31 @@
       </div>
     </div>
   </nav>
+
+  <!-- ========================================================================
+       COACH CHECK-IN CONFIRMATION SCREEN (SEBELUM MASUK DATA MURID)
+       ======================================================================== -->
+  <section id="coach-checkin-screen" class="coach-checkin-screen no-print">
+    <div class="coach-checkin-card">
+      <div class="coach-checkin-icon" aria-hidden="true">✓</div>
+      <h2 style="font-size:1.35rem;font-weight:800;color:var(--navy-950);margin-bottom:6px;">
+        Selamat, Anda Berhasil Absen!
+      </h2>
+      <p style="font-size:0.86rem;color:var(--slate-600);margin:0;">
+        Kehadiran Anda telah tercatat ke sistem database Admin dengan status <strong style="color:var(--emerald-600);">Sudah Absen</strong>.
+      </p>
+
+      <div class="coach-checkin-meta">
+        <div><strong>Nama Pelatih:</strong> <span id="checkin-coach-name">-</span></div>
+        <div><strong>Waktu Absen:</strong> <span id="checkin-coach-datetime">-</span></div>
+        <div><strong>Lokasi:</strong> <span id="checkin-coach-location">Mendeteksi lokasi...</span></div>
+      </div>
+
+      <button type="button" class="btn btn-success btn-lg" style="width:100%;" onclick="proceedFromCoachCheckinToStudents()">
+        🏊 Lanjut ke Data Murid &amp; Absensi →
+      </button>
+    </div>
+  </section>
 
   <!-- ========================================================================
        MAIN CONTENT CONTAINER
@@ -769,25 +794,28 @@
 
             <div class="form-group">
               <label class="form-label">Nama Tempat Kolam Renang:</label>
-              <input type="text" id="set-pool-name" class="input-control" placeholder="Contoh: Kolam Renang Utama Aqua Spartan" />
+              <input type="text" id="set-pool-name" class="input-control" placeholder="Kolam Renang Oasis Swimming Pool" />
             </div>
             <div class="form-group">
               <label class="form-label">Titik Koordinat atau Link Google Maps Kolam:</label>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <input type="text" id="set-pool-coords" class="input-control" style="flex:1;min-width:190px;" placeholder="Contoh: -6.917464, 107.619123 atau paste link Maps" />
+                <input type="text" id="set-pool-coords" class="input-control" style="flex:1;min-width:190px;" placeholder="-6.458983, 106.829723 atau paste link Maps" />
                 <button type="button" class="btn btn-sm btn-outline" onclick="useCurrentGpsForPoolLocation()">
                   📍 Ambil GPS Saat Ini
+                </button>
+                <button type="button" class="btn btn-sm btn-outline" onclick="geocodePoolFromAddressInput()">
+                  🔍 Cari dari Alamat
                 </button>
               </div>
             </div>
             <div class="form-grid" style="gap:10px;">
               <div class="form-group">
                 <label class="form-label">Radius Area Kolam (Meter):</label>
-                <input type="number" id="set-pool-radius" class="input-control" min="20" max="5000" value="200" />
+                <input type="number" id="set-pool-radius" class="input-control" min="20" max="5000" value="250" />
               </div>
               <div class="form-group">
                 <label class="form-label">Alamat Lokasi Kolam:</label>
-                <input type="text" id="set-pool-address" class="input-control" placeholder="Terisi otomatis / manual" />
+                <input type="text" id="set-pool-address" class="input-control" placeholder="Jalan Al-Hawi Kav. Henkel, Pd. Rajeg, Cibinong..." />
               </div>
             </div>
 
@@ -1227,18 +1255,18 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=12"></script>
-  <script src="js/signature-data.js?v=12"></script>
-  <script src="js/firebase-auth.js?v=12"></script>
-  <script src="js/coach-monitor.js?v=12"></script>
-  <script src="js/app.js?v=12"></script>
-  <script src="js/students.js?v=12"></script>
-  <script src="js/payments.js?v=12"></script>
-  <script src="js/attendance.js?v=12"></script>
-  <script src="js/reports.js?v=12"></script>
-  <script src="js/receipt-card.js?v=12"></script>
-  <script src="js/whatsapp.js?v=12"></script>
-  <script src="js/settings.js?v=12"></script>
+  <script src="js/logo-data.js?v=13"></script>
+  <script src="js/signature-data.js?v=13"></script>
+  <script src="js/firebase-auth.js?v=13"></script>
+  <script src="js/coach-monitor.js?v=13"></script>
+  <script src="js/app.js?v=13"></script>
+  <script src="js/students.js?v=13"></script>
+  <script src="js/payments.js?v=13"></script>
+  <script src="js/attendance.js?v=13"></script>
+  <script src="js/reports.js?v=13"></script>
+  <script src="js/receipt-card.js?v=13"></script>
+  <script src="js/whatsapp.js?v=13"></script>
+  <script src="js/settings.js?v=13"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

@@ -237,6 +237,48 @@ function useCurrentGpsForPoolLocation() {
   );
 }
 
+async function geocodePoolFromAddressInput() {
+  const addrInput = (document.getElementById('set-pool-address')?.value || '').trim();
+  const poolName = (document.getElementById('set-pool-name')?.value || '').trim();
+  const query = [poolName, addrInput].filter(Boolean).join(', ');
+  if (!query) {
+    showToast("Isi nama atau alamat kolam terlebih dahulu!", "error");
+    return false;
+  }
+
+  showToast("Mencari koordinat dari alamat kolam...", "info");
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=id&q=${encodeURIComponent(query)}`;
+    const data = typeof fetchJsonWithTimeout === 'function'
+      ? await fetchJsonWithTimeout(url, 6000)
+      : await fetch(url).then(r => r.ok ? r.json() : null);
+
+    if (!Array.isArray(data) || data.length === 0 || !data[0].lat || !data[0].lon) {
+      showToast("Alamat detail belum ditemukan otomatis — gunakan tombol Ambil GPS Saat Ini saat di kolam.", "info");
+      return false;
+    }
+
+    const lat = Number(Number(data[0].lat).toFixed(6));
+    const lng = Number(Number(data[0].lon).toFixed(6));
+    const coordsEl = document.getElementById('set-pool-coords');
+    if (coordsEl) coordsEl.value = `${lat}, ${lng}`;
+
+    appState.settings.poolLat = lat;
+    appState.settings.poolLng = lng;
+    if (poolName) appState.settings.poolName = poolName;
+    if (addrInput) appState.settings.poolAddress = addrInput;
+    appState.settings.poolRadiusMeters = Math.max(20, parseInt(document.getElementById('set-pool-radius')?.value, 10) || 250);
+
+    saveState();
+    if (typeof renderCoachMonitorPanel === 'function') renderCoachMonitorPanel();
+    showToast(`✅ Koordinat kolam ditemukan & disimpan (${lat}, ${lng})!`, "success");
+    return true;
+  } catch (err) {
+    showToast("Gagal mencari alamat kolam.", "error");
+    return false;
+  }
+}
+
 function renderWaGatewaySettingsInputs(options = {}) {
   if (options.skipSettingsInputs) return;
   const cfg = (typeof latestWaGatewayConfig !== 'undefined' && latestWaGatewayConfig) ? latestWaGatewayConfig : {};

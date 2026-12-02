@@ -225,6 +225,9 @@ function createCoachLoginRecord(coachName, coachPhone = "") {
     coachName: cleanName,
     coachSlug: toCoachSlug(cleanName),
     coachPhone: cleanPhone,
+    coachCheckinStatus: "Sudah Absen",
+    loginCheckinAt: now.getTime(),
+    loginCheckinTime: loginTime,
     loginDate,
     loginTime,
     loginAt: now.getTime(),
@@ -243,6 +246,33 @@ function createCoachLoginRecord(coachName, coachPhone = "") {
     accuracy: null,
     mapUrl: ""
   };
+}
+
+function showCoachCheckinConfirmationScreen(session, logEntry) {
+  const nameEl = document.getElementById("checkin-coach-name");
+  const dtEl = document.getElementById("checkin-coach-datetime");
+  const locEl = document.getElementById("checkin-coach-location");
+
+  const displayDate = logEntry && logEntry.loginDate
+    ? (typeof formatDateIndo === "function" ? formatDateIndo(logEntry.loginDate) : logEntry.loginDate)
+    : getLocalTodaySafe();
+  const displayTime = (logEntry && logEntry.loginTime) || getLocalClockSafe();
+
+  if (nameEl) nameEl.textContent = (session && session.displayName) || (logEntry && logEntry.coachName) || "Pelatih";
+  if (dtEl) dtEl.textContent = `${displayDate} • Jam ${displayTime}`;
+  if (locEl) locEl.textContent = (logEntry && logEntry.locationText) || "Mendeteksi lokasi perangkat...";
+
+  if (typeof document !== "undefined" && document.body && document.body.classList) {
+    document.body.classList.add("coach-checkin-pending");
+  }
+}
+
+function proceedFromCoachCheckinToStudents() {
+  if (typeof document !== "undefined" && document.body && document.body.classList) {
+    document.body.classList.remove("coach-checkin-pending");
+  }
+  if (typeof renderAttendance === "function") renderAttendance();
+  if (typeof switchTab === "function") switchTab("attendance");
 }
 
 function loadPendingCoachLoginLog() {
@@ -303,6 +333,10 @@ function updateCoachLogLocationFields(entry, patch) {
   if (pending && pending.id === entry.id) {
     Object.assign(pending, patch);
     savePendingCoachLoginLog(pending);
+  }
+  const checkinLocEl = typeof document !== "undefined" ? document.getElementById("checkin-coach-location") : null;
+  if (checkinLocEl && entry.locationText) {
+    checkinLocEl.textContent = entry.locationText;
   }
   if (typeof firebaseDb !== "undefined" && firebaseDb && isFirebaseConnected) {
     firebaseDb.ref(`${COACH_LOGINS_PATH}/${entry.loginDate}/${entry.id}`).update(patch).catch(() => {});
@@ -545,11 +579,12 @@ function renderCoachMonitorPanel() {
   const countEl = document.getElementById("stat-coach-logins-count");
   const devCountEl = document.getElementById("stat-coach-devices-count");
   const attStatusEl = document.getElementById("stat-coach-att-status");
+  const checkedInCount = logs.filter(l => l.coachCheckinStatus === "Sudah Absen" || Boolean(l.loginCheckinAt) || Boolean(l.loginTime)).length;
 
   if (countEl) countEl.textContent = `${logs.length} Kali Masuk`;
   if (devCountEl) devCountEl.textContent = `${uniqueDevices.size} Perangkat`;
   if (attStatusEl) {
-    attStatusEl.textContent = attSessions.length > 0 ? `${attSessions.length} Sesi Terisi` : "Belum Ada Absen";
+    attStatusEl.textContent = checkedInCount > 0 ? `${checkedInCount} Pelatih Sudah Absen` : "Belum Ada Absen";
   }
 
   // Populate quick WA form coach target dropdown
@@ -603,9 +638,13 @@ function renderCoachMonitorPanel() {
     const coachAttMatch = attSessions.some(a =>
       String(a.coach || "").trim().toLowerCase() === String(l.coachName || "").trim().toLowerCase()
     );
-    const attDone = Boolean(l.lastAttendanceAt) || coachAttMatch;
-    const attBadge = attDone
-      ? `<span class="badge badge-paid">✓ Sudah Absen${l.lastAttendanceTime ? ` (${escapeMonitorHtml(l.lastAttendanceTime)})` : ""}</span>`
+    const coachCheckedIn = l.coachCheckinStatus === "Sudah Absen" || Boolean(l.loginCheckinAt) || Boolean(l.loginTime);
+    const studentAttDone = Boolean(l.lastAttendanceAt) || coachAttMatch;
+    const attBadge = coachCheckedIn
+      ? `<span class="badge badge-paid">✓ Sudah Absen${l.loginCheckinTime || l.loginTime ? ` (${escapeMonitorHtml(l.loginCheckinTime || l.loginTime)})` : ""}</span>
+         <div style="font-size:0.72rem;color:${studentAttDone ? "var(--emerald-600)" : "var(--slate-500)"};margin-top:4px;font-weight:600;">
+           ${studentAttDone ? `📋 Absen murid terisi${l.lastAttendanceTime ? ` (${escapeMonitorHtml(l.lastAttendanceTime)})` : ""}` : "📋 Belum input daftar murid"}
+         </div>`
       : `<span class="badge badge-unpaid">⏳ Belum Absen</span>`;
 
     const mapBtn = l.mapUrl

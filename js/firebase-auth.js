@@ -535,13 +535,13 @@ function handleCoachLoginSubmit(event) {
     savePendingCoachLoginLog(logEntry);
   }
 
-  unlockAppShell(session);
+  unlockAppShell(session, { showCoachCheckin: true, logEntry });
 
   if (logEntry && typeof startCoachLocationAndLogSync === "function") {
     startCoachLocationAndLogSync(logEntry);
   }
 
-  showToast(`Masuk sebagai ${session.displayName} (Absensi Latihan).`, "success");
+  showToast(`Selamat, ${session.displayName}! Anda berhasil absen masuk.`, "success");
 }
 
 function updateLoggedUserUI(session) {
@@ -574,12 +574,13 @@ function applyRoleVisibility(session) {
   }
 }
 
-function unlockAppShell(session) {
+function unlockAppShell(session, opts = {}) {
   document.body.classList.remove("auth-locked");
   updateLoggedUserUI(session);
   applyRoleVisibility(session);
 
   if (session.roleType === "admin") {
+    document.body.classList.remove("coach-checkin-pending");
     if (typeof initStorage === "function") initStorage();
     if (typeof updatePeriodUI === "function") updatePeriodUI();
     if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
@@ -591,6 +592,11 @@ function unlockAppShell(session) {
     if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
     if (typeof renderAttendance === "function") renderAttendance();
     if (typeof switchTab === "function") switchTab("attendance");
+    if (opts.showCoachCheckin && typeof showCoachCheckinConfirmationScreen === "function") {
+      showCoachCheckinConfirmationScreen(session, opts.logEntry || null);
+    } else {
+      document.body.classList.remove("coach-checkin-pending");
+    }
   }
 
   startFirebaseRealtimeSync();
@@ -619,7 +625,7 @@ function forceLogout(reason) {
     resetMemoryStateForLock();
   }
 
-  document.body.classList.remove("role-admin", "role-pelatih");
+  document.body.classList.remove("role-admin", "role-pelatih", "coach-checkin-pending");
   document.body.classList.add("auth-locked");
   const pwInput = document.getElementById("login-password");
   if (pwInput) pwInput.value = "";
@@ -704,6 +710,9 @@ function applyRemoteFirebaseData(remote) {
   // Admin mode: full business state sync
   const mergedSettings = Object.assign({}, baseSettings, rawSettings);
   mergedSettings.logo = resolveLogo(rawSettings.logo);
+  if (typeof applyPoolLocationDefaults === "function") {
+    applyPoolLocationDefaults(mergedSettings);
+  }
 
   const defaultPackages = (typeof DEFAULT_STATE !== "undefined" && DEFAULT_STATE.packages) ? DEFAULT_STATE.packages : [];
 
