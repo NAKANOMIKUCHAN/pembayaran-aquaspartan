@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=15" />
+  <link rel="stylesheet" href="css/app.css?v=16" />
 </head>
 <body class="auth-locked">
 
@@ -87,6 +87,12 @@
       </div>
 
       <div id="login-device-badge" class="login-device-badge">Perangkat Anda: -</div>
+      <div id="login-location-bar" class="login-location-bar">
+        <span id="login-location-text">📍 Mendeteksi lokasi perangkat otomatis...</span>
+        <button type="button" id="login-gps-btn" class="btn btn-sm btn-outline" style="padding:3px 9px;font-size:0.72rem;" onclick="detectLocationOnLoginScreen(true)">
+          🎯 Akurasi GPS
+        </button>
+      </div>
     </div>
   </div>
 
@@ -1256,18 +1262,18 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=15"></script>
-  <script src="js/signature-data.js?v=15"></script>
-  <script src="js/firebase-auth.js?v=15"></script>
-  <script src="js/coach-monitor.js?v=15"></script>
-  <script src="js/app.js?v=15"></script>
-  <script src="js/students.js?v=15"></script>
-  <script src="js/payments.js?v=15"></script>
-  <script src="js/attendance.js?v=15"></script>
-  <script src="js/reports.js?v=15"></script>
-  <script src="js/receipt-card.js?v=15"></script>
-  <script src="js/whatsapp.js?v=15"></script>
-  <script src="js/settings.js?v=15"></script>
+  <script src="js/logo-data.js?v=16"></script>
+  <script src="js/signature-data.js?v=16"></script>
+  <script src="js/firebase-auth.js?v=16"></script>
+  <script src="js/coach-monitor.js?v=16"></script>
+  <script src="js/app.js?v=16"></script>
+  <script src="js/students.js?v=16"></script>
+  <script src="js/payments.js?v=16"></script>
+  <script src="js/attendance.js?v=16"></script>
+  <script src="js/reports.js?v=16"></script>
+  <script src="js/receipt-card.js?v=16"></script>
+  <script src="js/whatsapp.js?v=16"></script>
+  <script src="js/settings.js?v=16"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

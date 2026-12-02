@@ -1986,6 +1986,21 @@ body.coach-checkin-pending .main-wrapper {
   font-weight: 600;
 }
 
+.login-location-bar {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  color: var(--slate-700);
+}
+
 .device-slot-row {
   display: flex;
   align-items: center;

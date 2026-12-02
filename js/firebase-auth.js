@@ -467,6 +467,7 @@ async function handleAdminLoginSubmit(event) {
   try {
     const devId = getOrCreateDeviceId();
     const now = Date.now();
+    const cachedLoc = (typeof latestDetectedLocation !== "undefined" && latestDetectedLocation) ? latestDetectedLocation : null;
     try {
       const db = await withTimeout(ensureFirebaseReady(), 4500, "Timeout koneksi Firebase.");
       await withTimeout(
@@ -477,6 +478,11 @@ async function handleAdminLoginSubmit(event) {
           role: acc.role,
           deviceId: devId,
           deviceLabel: getDeviceLabel(),
+          locationText: (cachedLoc && cachedLoc.locationText) || "Mendeteksi lokasi...",
+          locationSource: (cachedLoc && cachedLoc.source) || "",
+          mapUrl: (cachedLoc && cachedLoc.mapUrl) || "",
+          latitude: (cachedLoc && cachedLoc.latitude !== undefined) ? cachedLoc.latitude : null,
+          longitude: (cachedLoc && cachedLoc.longitude !== undefined) ? cachedLoc.longitude : null,
           loginAt: now,
           lastSeenAt: now
         }),
@@ -489,6 +495,9 @@ async function handleAdminLoginSubmit(event) {
 
     const session = saveAdminSession(acc);
     unlockAppShell(session);
+    if (typeof syncAdminDeviceLocation === "function") {
+      syncAdminDeviceLocation(acc.id, devId);
+    }
     showToast(`Selamat datang, ${acc.displayName}! Mode Admin multi-perangkat aktif.`, "success");
   } catch (err) {
     showLoginError(err.message || "Gagal login Admin.");
@@ -630,6 +639,9 @@ function forceLogout(reason) {
   const pwInput = document.getElementById("login-password");
   if (pwInput) pwInput.value = "";
   showLoginError(reason || "");
+  if (typeof detectLocationOnLoginScreen === "function") {
+    detectLocationOnLoginScreen(false);
+  }
 }
 
 function handleLogoutClick() {
@@ -933,16 +945,29 @@ function renderDeviceLocksPanel() {
       .filter(d => d.accountId === acc.id)
       .sort((a, b) => (Number(b.lastSeenAt) || 0) - (Number(a.lastSeenAt) || 0));
 
+    const esc = (typeof escapeMonitorHtml === "function")
+      ? escapeMonitorHtml
+      : (v) => String(v || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
     const devicesHtml = accDevices.length > 0
       ? accDevices.map(d => {
           const isThisDevice = d.deviceId === devId;
           const badge = isThisDevice
             ? `<span class="badge badge-paid">✓ Perangkat Ini</span>`
             : `<span class="badge badge-package">🌐 Perangkat Aktif</span>`;
+          const locText = String(d.locationText || d.placeName || "").trim();
+          const locIcon = d.locationSource === "ip" ? "🌐" : "📍";
+          const mapLink = d.mapUrl
+            ? ` <a href="${esc(d.mapUrl)}" target="_blank" rel="noopener" style="color:var(--ocean-700);font-weight:700;text-decoration:underline;">Peta</a>`
+            : "";
+          const locLine = locText
+            ? `<div style="font-size:0.72rem;color:var(--slate-500);margin-top:2px;">${locIcon} ${esc(locText)}${mapLink}</div>`
+            : "";
           return `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--slate-200);flex-wrap:wrap;">
               <div style="font-size:0.76rem;color:var(--slate-600);">
-                ${badge} <strong>${d.deviceLabel || "Perangkat"}</strong> • Aktif: ${formatTimeAgoShort(d.lastSeenAt || d.loginAt)}
+                ${badge} <strong>${esc(d.deviceLabel || "Perangkat")}</strong> • Aktif: ${formatTimeAgoShort(d.lastSeenAt || d.loginAt)}
+                ${locLine}
               </div>
               <button type="button" class="btn btn-sm btn-outline" onclick="releaseDeviceSlot('${d._key}')">
                 Hapus Catatan
@@ -1018,5 +1043,8 @@ function bootstrapAuthAndApp() {
   } else {
     document.body.classList.add("auth-locked");
     document.body.classList.remove("role-admin", "role-pelatih");
+    if (typeof detectLocationOnLoginScreen === "function") {
+      detectLocationOnLoginScreen(false);
+    }
   }
 }

@@ -9,6 +9,7 @@ let latestCoachLoginsByDate = {};
 let latestCoachContacts = {};
 let latestCoachNotifications = {};
 let latestWaGatewayConfig = { enabled: false, provider: "fonnte", url: "", token: "" };
+let latestDetectedLocation = null;
 let isAdminMonitorAttached = false;
 const resolvingPlaceLogIds = new Set();
 
@@ -144,6 +145,220 @@ async function resolvePlaceNameFromCoords(lat, lng) {
   return formatBigDataCloudPlace(bdcData);
 }
 
+async function detectLocationViaIp() {
+  const tz = (typeof Intl !== "undefined" && Intl.DateTimeFormat)
+    ? (Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Jakarta")
+    : "Asia/Jakarta";
+
+  const ipWho = await fetchJsonWithTimeout("https://ipwho.is/", 4000);
+  if (ipWho && ipWho.success !== false && (ipWho.city || ipWho.region)) {
+    const parts = [ipWho.city, ipWho.region, ipWho.country].filter(Boolean);
+    const lat = Number.isFinite(Number(ipWho.latitude)) ? Number(Number(ipWho.latitude).toFixed(6)) : null;
+    const lng = Number.isFinite(Number(ipWho.longitude)) ? Number(Number(ipWho.longitude).toFixed(6)) : null;
+    const placeName = `${parts.join(", ")} (Deteksi Jaringan IP)`;
+    return {
+      status: "ip_detected",
+      source: "ip",
+      placeName,
+      locationText: placeName,
+      latitude: lat,
+      longitude: lng,
+      accuracy: null,
+      mapUrl: (lat !== null && lng !== null) ? `https://www.google.com/maps?q=${lat},${lng}` : "",
+      timezone: tz
+    };
+  }
+
+  const geoJs = await fetchJsonWithTimeout("https://get.geojs.io/v1/ip/geo.json", 4000);
+  if (geoJs && (geoJs.city || geoJs.region || geoJs.country)) {
+    const parts = [geoJs.city, geoJs.region, geoJs.country].filter(Boolean);
+    const lat = Number.isFinite(Number(geoJs.latitude)) ? Number(Number(geoJs.latitude).toFixed(6)) : null;
+    const lng = Number.isFinite(Number(geoJs.longitude)) ? Number(Number(geoJs.longitude).toFixed(6)) : null;
+    const placeName = `${parts.join(", ")} (Deteksi Jaringan IP)`;
+    return {
+      status: "ip_detected",
+      source: "ip",
+      placeName,
+      locationText: placeName,
+      latitude: lat,
+      longitude: lng,
+      accuracy: null,
+      mapUrl: (lat !== null && lng !== null) ? `https://www.google.com/maps?q=${lat},${lng}` : "",
+      timezone: tz
+    };
+  }
+
+  return null;
+}
+
+function getCurrentPositionAsync(opts) {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation || typeof navigator.geolocation.getCurrentPosition !== "function") {
+      reject({ code: 0, message: "unsupported" });
+      return;
+    }
+    try {
+      navigator.geolocation.getCurrentPosition(resolve, reject, opts);
+    } catch (e) {
+      reject({ code: 0, message: e && e.message });
+    }
+  });
+}
+
+async function requestBrowserGpsWithFallback() {
+  try {
+    return await getCurrentPositionAsync({ enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 });
+  } catch (err1) {
+    // Only skip fallback retry if user explicitly denied permission (code 1)
+    if (err1 && err1.code === 1) throw err1;
+    // Fast Wi-Fi / cell tower retry works reliably indoors and on laptops
+    return await getCurrentPositionAsync({ enableHighAccuracy: false, timeout: 5500, maximumAge: 180000 });
+  }
+}
+
+async function getGeoPermissionState() {
+  try {
+    if (typeof navigator !== "undefined" && navigator.permissions && typeof navigator.permissions.query === "function") {
+      const res = await navigator.permissions.query({ name: "geolocation" });
+      return res && res.state ? res.state : "prompt";
+    }
+  } catch (e) {}
+  return "prompt";
+}
+
+function updateLoginLocationBadgeUI(loc) {
+  const textEl = typeof document !== "undefined" ? document.getElementById("login-location-text") : null;
+  const gpsBtn = typeof document !== "undefined" ? document.getElementById("login-gps-btn") : null;
+  if (!textEl) return;
+
+  if (!loc) {
+    textEl.textContent = "📍 Mendeteksi lokasi perangkat...";
+    return;
+  }
+
+  if (loc.source === "gps") {
+    textEl.textContent = `📍 GPS Akurat: ${loc.locationText}`;
+    if (gpsBtn) gpsBtn.style.display = "none";
+  } else if (loc.source === "ip") {
+    textEl.textContent = `🌐 Wilayah Terdeteksi: ${loc.placeName || loc.locationText}`;
+    if (gpsBtn) gpsBtn.style.display = "inline-flex";
+  } else {
+    textEl.textContent = `📍 ${loc.locationText}`;
+    if (gpsBtn) gpsBtn.style.display = "inline-flex";
+  }
+}
+
+async function detectDeviceLocationSmart(options = {}) {
+  const promptGpsIfUnset = Boolean(options.promptGpsIfUnset);
+  const onUpdate = typeof options.onUpdate === "function" ? options.onUpdate : () => {};
+  const tz = (typeof Intl !== "undefined" && Intl.DateTimeFormat)
+    ? (Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Jakarta")
+    : "Asia/Jakarta";
+
+  const permState = await getGeoPermissionState();
+  const canTryGps = permState === "granted" || (promptGpsIfUnset && permState !== "denied");
+
+  if (!canTryGps) {
+    const ipLoc = await detectLocationViaIp();
+    if (ipLoc) {
+      latestDetectedLocation = ipLoc;
+      updateLoginLocationBadgeUI(ipLoc);
+      onUpdate(ipLoc);
+      return ipLoc;
+    }
+    const deniedLoc = {
+      status: permState === "denied" ? "denied" : "unavailable",
+      source: "none",
+      placeName: "",
+      locationText: permState === "denied"
+        ? `Izin GPS ditolak (${tz}) — klik Aktifkan GPS atau cek setelan browser`
+        : `Lokasi GPS belum diizinkan (${tz})`,
+      latitude: null,
+      longitude: null,
+      accuracy: null,
+      mapUrl: ""
+    };
+    updateLoginLocationBadgeUI(deniedLoc);
+    onUpdate(deniedLoc);
+    return deniedLoc;
+  }
+
+  // Run IP baseline immediately so a location shows right away if GPS takes a few seconds
+  let gotGps = false;
+  detectLocationViaIp().then(ipLoc => {
+    if (!gotGps && ipLoc) {
+      if (!latestDetectedLocation || latestDetectedLocation.source !== "gps") {
+        latestDetectedLocation = ipLoc;
+        updateLoginLocationBadgeUI(ipLoc);
+      }
+      onUpdate(ipLoc);
+    }
+  });
+
+  try {
+    const pos = await requestBrowserGpsWithFallback();
+    gotGps = true;
+    const coords = pos && pos.coords ? pos.coords : {};
+    const lat = Number(Number(coords.latitude || 0).toFixed(6));
+    const lng = Number(Number(coords.longitude || 0).toFixed(6));
+    const acc = Math.round(Number(coords.accuracy || 0));
+    const mapUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+
+    const prelimLoc = {
+      status: "granted",
+      source: "gps",
+      placeName: "",
+      locationText: `GPS terdeteksi (±${acc} m), membaca nama tempat...`,
+      latitude: lat,
+      longitude: lng,
+      accuracy: acc,
+      mapUrl
+    };
+    latestDetectedLocation = prelimLoc;
+    updateLoginLocationBadgeUI(prelimLoc);
+    onUpdate(prelimLoc);
+
+    const placeName = await resolvePlaceNameFromCoords(lat, lng);
+    const finalLoc = Object.assign({}, prelimLoc, {
+      placeName: placeName || "",
+      locationText: placeName || `Lokasi GPS aktif (±${acc} m)`
+    });
+    latestDetectedLocation = finalLoc;
+    updateLoginLocationBadgeUI(finalLoc);
+    onUpdate(finalLoc);
+    return finalLoc;
+  } catch (err) {
+    const isDenied = err && err.code === 1;
+    const ipLoc = await detectLocationViaIp();
+    if (ipLoc) {
+      latestDetectedLocation = ipLoc;
+      updateLoginLocationBadgeUI(ipLoc);
+      onUpdate(ipLoc);
+      return ipLoc;
+    }
+    const errLoc = {
+      status: isDenied ? "denied" : "unavailable",
+      source: "none",
+      placeName: "",
+      locationText: isDenied
+        ? `Izin lokasi ditolak perangkat (${tz})`
+        : `Lokasi GPS tidak aktif / offline (${tz})`,
+      latitude: null,
+      longitude: null,
+      accuracy: null,
+      mapUrl: ""
+    };
+    latestDetectedLocation = errLoc;
+    updateLoginLocationBadgeUI(errLoc);
+    onUpdate(errLoc);
+    return errLoc;
+  }
+}
+
+function detectLocationOnLoginScreen(promptGps = false) {
+  return detectDeviceLocationSmart({ promptGpsIfUnset: promptGps });
+}
+
 // =========================================================================
 // POOL GEOFENCE DISTANCE CALCULATOR (HAVERSINE)
 // =========================================================================
@@ -167,6 +382,13 @@ function formatDistanceIndo(meters) {
 }
 
 function evaluateCoachPoolPresence(log) {
+  if (log && (log.locationSource === "ip" || log.locationStatus === "ip_detected")) {
+    return {
+      status: "ip_estimate",
+      badgeHtml: `<span class="badge badge-package" title="Deteksi jaringan IP hanya perkiraan kota. Aktifkan GPS untuk mengecek radius kolam.">🌐 Perkiraan IP (Aktifkan GPS untuk cek kolam)</span>`
+    };
+  }
+
   const s = (typeof appState !== "undefined" && appState && appState.settings) ? appState.settings : {};
   const poolLat = s.poolLat !== null && s.poolLat !== undefined && s.poolLat !== "" ? Number(s.poolLat) : NaN;
   const poolLng = s.poolLng !== null && s.poolLng !== undefined && s.poolLng !== "" ? Number(s.poolLng) : NaN;
@@ -220,6 +442,7 @@ function createCoachLoginRecord(coachName, coachPhone = "") {
   const cleanName = String(coachName || "").trim() || "Pelatih Kolam";
   const cleanPhone = normalizePhoneDisplay(coachPhone);
 
+  const cached = latestDetectedLocation;
   return {
     id: `cl_${now.getTime()}_${devId.slice(0, 10)}`,
     coachName: cleanName,
@@ -238,13 +461,14 @@ function createCoachLoginRecord(coachName, coachPhone = "") {
     deviceLabel: typeof getDeviceLabel === "function" ? getDeviceLabel() : "Perangkat Web",
     userAgent: (typeof navigator !== "undefined" && navigator.userAgent ? navigator.userAgent : "").slice(0, 180),
     timezone: tz,
-    locationStatus: "checking",
-    locationText: `Mendeteksi lokasi perangkat (${tz})...`,
-    placeName: "",
-    latitude: null,
-    longitude: null,
-    accuracy: null,
-    mapUrl: ""
+    locationStatus: (cached && cached.status) || "checking",
+    locationSource: (cached && cached.source) || "",
+    locationText: (cached && cached.locationText) || `Mendeteksi lokasi perangkat (${tz})...`,
+    placeName: (cached && cached.placeName) || "",
+    latitude: (cached && cached.latitude !== undefined) ? cached.latitude : null,
+    longitude: (cached && cached.longitude !== undefined) ? cached.longitude : null,
+    accuracy: (cached && cached.accuracy !== undefined) ? cached.accuracy : null,
+    mapUrl: (cached && cached.mapUrl) || ""
   };
 }
 
@@ -345,69 +569,82 @@ function updateCoachLogLocationFields(entry, patch) {
   }
 }
 
+function buildCoachLocationPatch(loc) {
+  if (!loc) return null;
+  return {
+    locationStatus: loc.status || "unavailable",
+    locationSource: loc.source || "",
+    placeName: loc.placeName || "",
+    locationText: loc.locationText || "Lokasi tidak tersedia",
+    latitude: (loc.latitude !== undefined) ? loc.latitude : null,
+    longitude: (loc.longitude !== undefined) ? loc.longitude : null,
+    accuracy: (loc.accuracy !== undefined) ? loc.accuracy : null,
+    mapUrl: loc.mapUrl || ""
+  };
+}
+
 function captureAndSyncCoachLocation(entry) {
-  if (!entry) return;
-  const tz = entry.timezone || "Asia/Jakarta";
-  if (typeof navigator === "undefined" || !navigator.geolocation || typeof navigator.geolocation.getCurrentPosition !== "function") {
-    updateCoachLogLocationFields(entry, {
-      locationStatus: "unavailable",
-      locationText: `GPS tidak didukung browser (${tz})`
-    });
-    return;
-  }
+  if (!entry) return Promise.resolve(null);
+  let lockedGps = entry.locationSource === "gps";
 
-  try {
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const coords = pos && pos.coords ? pos.coords : {};
-        const lat = Number(Number(coords.latitude || 0).toFixed(6));
-        const lng = Number(Number(coords.longitude || 0).toFixed(6));
-        const acc = Math.round(Number(coords.accuracy || 0));
-        const mapUrl = `https://www.google.com/maps?q=${lat},${lng}`;
-
-        updateCoachLogLocationFields(entry, {
-          locationStatus: "granted",
-          latitude: lat,
-          longitude: lng,
-          accuracy: acc,
-          mapUrl,
-          locationText: `Mengambil nama alamat tempat (±${acc} m)...`
-        });
-
-        const placeName = await resolvePlaceNameFromCoords(lat, lng);
-        if (placeName) {
-          updateCoachLogLocationFields(entry, {
-            placeName,
-            locationText: placeName
-          });
-        } else {
-          updateCoachLogLocationFields(entry, {
-            locationText: `Lokasi GPS aktif (±${acc} m)`
-          });
-        }
-      },
-      (err) => {
-        const isDenied = err && err.code === 1;
-        updateCoachLogLocationFields(entry, {
-          locationStatus: isDenied ? "denied" : "unavailable",
-          locationText: isDenied
-            ? `Izin lokasi ditolak perangkat (${tz})`
-            : `Lokasi GPS tidak aktif / timeout (${tz})`
-        });
-      },
-      { enableHighAccuracy: true, timeout: 7000, maximumAge: 60000 }
-    );
-  } catch (e) {
-    updateCoachLogLocationFields(entry, {
-      locationStatus: "unavailable",
-      locationText: `Lokasi tidak tersedia (${tz})`
-    });
-  }
+  return detectDeviceLocationSmart({
+    promptGpsIfUnset: true,
+    onUpdate: (loc) => {
+      if (!loc) return;
+      if (loc.source === "gps") {
+        lockedGps = true;
+      } else if (lockedGps) {
+        return;
+      } else if ((entry.locationSource === "ip" || entry.locationSource === "gps") && loc.source === "none") {
+        return;
+      }
+      const patch = buildCoachLocationPatch(loc);
+      if (patch) {
+        updateCoachLogLocationFields(entry, patch);
+      }
+    }
+  });
 }
 
 function startCoachLocationAndLogSync(entry) {
   pushCoachLoginLogEntry(entry);
-  captureAndSyncCoachLocation(entry);
+  return captureAndSyncCoachLocation(entry);
+}
+
+function syncAdminDeviceLocation(accountId, devId) {
+  if (!accountId || !devId) return Promise.resolve(null);
+  let lockedGps = Boolean(latestDetectedLocation && latestDetectedLocation.source === "gps");
+
+  return detectDeviceLocationSmart({
+    promptGpsIfUnset: true,
+    onUpdate: (loc) => {
+      if (!loc) return;
+      if (loc.source === "gps") {
+        lockedGps = true;
+      } else if (lockedGps) {
+        return;
+      } else if (loc.source === "none") {
+        return;
+      }
+      const applyUpdate = (db) => {
+        if (!db) return;
+        db.ref(`${ADMIN_DEVICES_PATH}/${accountId}__${devId}`).update({
+          locationText: loc.locationText || "",
+          locationSource: loc.source || "",
+          placeName: loc.placeName || "",
+          mapUrl: loc.mapUrl || "",
+          latitude: (loc.latitude !== undefined) ? loc.latitude : null,
+          longitude: (loc.longitude !== undefined) ? loc.longitude : null,
+          lastSeenAt: Date.now()
+        }).catch(() => {});
+      };
+      if (typeof firebaseDb !== "undefined" && firebaseDb) {
+        applyUpdate(firebaseDb);
+      } else if (typeof ensureFirebaseReady === "function") {
+        ensureFirebaseReady().then(applyUpdate).catch(() => {});
+      }
+    }
+  });
 }
 
 function touchCoachAttendanceHeartbeat() {
