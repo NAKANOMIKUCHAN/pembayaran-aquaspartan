@@ -1,13 +1,16 @@
 /**
- * Aqua Spartan Swimming Club - Admin Coach Monitor Database & WhatsApp Ringbell Engine
- * Records Coach login date, time, WhatsApp number, and GPS location, and lets Admin trigger
- * 1-click WhatsApp attendance reminders containing a direct link to Coach Attendance mode.
+ * Aqua Spartan Swimming Club - Admin Coach Monitor Database, Geofencing & WhatsApp Ringbell Engine
+ * Records Coach login date, time, WhatsApp number, place address (reverse-geocoded),
+ * checks distance to the club's swimming pool, allows deleting logs, and dispatches
+ * WA reminders automatically via configured WA Gateway API or via manual wa.me fallback.
  */
 
 let latestCoachLoginsByDate = {};
 let latestCoachContacts = {};
 let latestCoachNotifications = {};
+let latestWaGatewayConfig = { enabled: false, provider: "fonnte", url: "", token: "" };
 let isAdminMonitorAttached = false;
+const resolvingPlaceLogIds = new Set();
 
 const COACH_FALLBACK_URL = "https://nakanomikuchan.github.io/pembayaran-aquaspartan/?mode=pelatih";
 
@@ -24,6 +27,8 @@ function clearMonitorMemoryForLogout() {
   latestCoachLoginsByDate = {};
   latestCoachContacts = {};
   latestCoachNotifications = {};
+  latestWaGatewayConfig = { enabled: false, provider: "fonnte", url: "", token: "" };
+  resolvingPlaceLogIds.clear();
 }
 
 function detachCoachMonitorListeners() {
@@ -75,6 +80,135 @@ function getCoachAttendanceLink() {
   return COACH_FALLBACK_URL;
 }
 
+// =========================================================================
+// REVERSE GEOCODING (COORDINATES -> READABLE PLACE / ADDRESS NAME)
+// =========================================================================
+async function fetchJsonWithTimeout(url, timeoutMs = 4500) {
+  if (typeof fetch !== "function") return null;
+  let timer = null;
+  let controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  try {
+    if (controller) {
+      timer = setTimeout(() => controller.abort(), timeoutMs);
+    }
+    const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (!res || !res.ok) return null;
+    return await res.json();
+  } catch (e) {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function formatNominatimPlace(data) {
+  if (!data || typeof data !== "object") return "";
+  const addr = data.address || {};
+  const primaryName = data.name || addr.amenity || addr.leisure || addr.building || addr.shop || addr.road || "";
+  const district = addr.suburb || addr.village || addr.neighbourhood || addr.city_district || "";
+  const city = addr.city || addr.town || addr.municipality || addr.county || addr.state || "";
+
+  const parts = [];
+  [primaryName, addr.road, district, city].forEach(part => {
+    const clean = String(part || "").trim();
+    if (clean && !parts.some(p => p.toLowerCase() === clean.toLowerCase())) {
+      parts.push(clean);
+    }
+  });
+  if (parts.length > 0) return parts.slice(0, 3).join(", ");
+  return String(data.display_name || "").split(",").slice(0, 3).join(",").trim();
+}
+
+function formatBigDataCloudPlace(data) {
+  if (!data || typeof data !== "object") return "";
+  const parts = [];
+  [data.locality, data.city, data.principalSubdivision].forEach(part => {
+    const clean = String(part || "").trim();
+    if (clean && !parts.some(p => p.toLowerCase() === clean.toLowerCase())) {
+      parts.push(clean);
+    }
+  });
+  return parts.join(", ");
+}
+
+async function resolvePlaceNameFromCoords(lat, lng) {
+  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return "";
+
+  const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1&accept-language=id`;
+  const nomData = await fetchJsonWithTimeout(nomUrl, 4500);
+  const nomPlace = formatNominatimPlace(nomData);
+  if (nomPlace) return nomPlace;
+
+  const bdcUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lng)}&localityLanguage=id`;
+  const bdcData = await fetchJsonWithTimeout(bdcUrl, 4500);
+  return formatBigDataCloudPlace(bdcData);
+}
+
+// =========================================================================
+// POOL GEOFENCE DISTANCE CALCULATOR (HAVERSINE)
+// =========================================================================
+function calcDistanceMeters(lat1, lng1, lat2, lng2) {
+  const toRad = deg => (Number(deg) * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function formatDistanceIndo(meters) {
+  const m = Math.round(Number(meters) || 0);
+  if (m < 1000) return `${m} m`;
+  return `${(m / 1000).toFixed(1).replace(/\.0$/, "")} km`;
+}
+
+function evaluateCoachPoolPresence(log) {
+  const s = (typeof appState !== "undefined" && appState && appState.settings) ? appState.settings : {};
+  const poolLat = s.poolLat !== null && s.poolLat !== undefined && s.poolLat !== "" ? Number(s.poolLat) : NaN;
+  const poolLng = s.poolLng !== null && s.poolLng !== undefined && s.poolLng !== "" ? Number(s.poolLng) : NaN;
+  const radius = Math.max(20, Number(s.poolRadiusMeters) || 200);
+  const poolName = String(s.poolName || "Kolam Renang").trim();
+
+  if (!Number.isFinite(poolLat) || !Number.isFinite(poolLng)) {
+    return {
+      status: "unconfigured",
+      badgeHtml: `<span class="badge badge-inactive" title="Atur titik lokasi kolam di tab Pengaturan">📍 Titik kolam belum diatur</span>`
+    };
+  }
+
+  const logLat = log && log.latitude !== null && log.latitude !== undefined ? Number(log.latitude) : NaN;
+  const logLng = log && log.longitude !== null && log.longitude !== undefined ? Number(log.longitude) : NaN;
+  if (!Number.isFinite(logLat) || !Number.isFinite(logLng)) {
+    return {
+      status: "no_gps",
+      badgeHtml: `<span class="badge badge-inactive">GPS tidak aktif</span>`
+    };
+  }
+
+  const dist = Math.round(calcDistanceMeters(poolLat, poolLng, logLat, logLng));
+  const distText = formatDistanceIndo(dist);
+  if (dist <= radius) {
+    return {
+      status: "at_pool",
+      distanceMeters: dist,
+      badgeHtml: `<span class="badge badge-paid">✅ Di ${escapeMonitorHtml(poolName)} (±${escapeMonitorHtml(distText)})</span>`
+    };
+  }
+
+  return {
+    status: "outside_pool",
+    distanceMeters: dist,
+    badgeHtml: `<span class="badge badge-unpaid">⚠️ Di Luar Kolam (${escapeMonitorHtml(distText)} dari kolam)</span>`
+  };
+}
+
+// =========================================================================
+// COACH LOGIN RECORD & GPS + PLACE TRACKING
+// =========================================================================
 function createCoachLoginRecord(coachName, coachPhone = "") {
   const now = new Date();
   const loginDate = getLocalTodaySafe();
@@ -103,6 +237,7 @@ function createCoachLoginRecord(coachName, coachPhone = "") {
     timezone: tz,
     locationStatus: "checking",
     locationText: `Mendeteksi lokasi perangkat (${tz})...`,
+    placeName: "",
     latitude: null,
     longitude: null,
     accuracy: null,
@@ -189,19 +324,33 @@ function captureAndSyncCoachLocation(entry) {
 
   try {
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
         const coords = pos && pos.coords ? pos.coords : {};
         const lat = Number(Number(coords.latitude || 0).toFixed(6));
         const lng = Number(Number(coords.longitude || 0).toFixed(6));
         const acc = Math.round(Number(coords.accuracy || 0));
+        const mapUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+
         updateCoachLogLocationFields(entry, {
           locationStatus: "granted",
           latitude: lat,
           longitude: lng,
           accuracy: acc,
-          mapUrl: `https://www.google.com/maps?q=${lat},${lng}`,
-          locationText: `${lat}, ${lng}${acc ? ` (±${acc} m)` : ""}`
+          mapUrl,
+          locationText: `Mengambil nama alamat tempat (±${acc} m)...`
         });
+
+        const placeName = await resolvePlaceNameFromCoords(lat, lng);
+        if (placeName) {
+          updateCoachLogLocationFields(entry, {
+            placeName,
+            locationText: placeName
+          });
+        } else {
+          updateCoachLogLocationFields(entry, {
+            locationText: `Lokasi GPS aktif (±${acc} m)`
+          });
+        }
       },
       (err) => {
         const isDenied = err && err.code === 1;
@@ -241,8 +390,33 @@ function touchCoachAttendanceHeartbeat() {
   }).catch(() => {});
 }
 
+// Backfill place names for logs that only have raw lat/lng
+function hydrateMissingPlaceNames(logs) {
+  let scheduled = 0;
+  (logs || []).forEach(l => {
+    if (scheduled >= 3) return;
+    if (!l || l.placeName || !Number.isFinite(Number(l.latitude)) || !Number.isFinite(Number(l.longitude))) return;
+    if (resolvingPlaceLogIds.has(l.id)) return;
+
+    resolvingPlaceLogIds.add(l.id);
+    scheduled++;
+    resolvePlaceNameFromCoords(l.latitude, l.longitude).then(place => {
+      if (!place) return;
+      l.placeName = place;
+      l.locationText = place;
+      if (typeof firebaseDb !== "undefined" && firebaseDb && isFirebaseConnected && l.loginDate && l.id) {
+        firebaseDb.ref(`${COACH_LOGINS_PATH}/${l.loginDate}/${l.id}`).update({
+          placeName: place,
+          locationText: place
+        }).catch(() => {});
+      }
+      renderCoachMonitorPanel();
+    });
+  });
+}
+
 // =========================================================================
-// ADMIN REAL-TIME MONITOR DATABASE & WHATSAPP RINGBELL
+// ADMIN REAL-TIME MONITOR DATABASE, DELETE LOGS & WHATSAPP RINGBELL
 // =========================================================================
 function attachAdminMonitorListeners(db) {
   if (!db || isAdminMonitorAttached) return;
@@ -268,6 +442,20 @@ function attachAdminMonitorListeners(db) {
     renderCoachNotificationsHistory();
   }, (err) => {
     console.warn("Admin monitor coachNotifications read error:", err);
+  });
+
+  db.ref(WA_GATEWAY_PATH).on("value", (snap) => {
+    const val = snap.val();
+    if (val && typeof val === "object") {
+      latestWaGatewayConfig = Object.assign({ enabled: false, provider: "fonnte", url: "", token: "" }, val);
+    } else {
+      latestWaGatewayConfig = { enabled: false, provider: "fonnte", url: "", token: "" };
+    }
+    if (typeof renderWaGatewaySettingsInputs === "function") {
+      renderWaGatewaySettingsInputs();
+    }
+  }, (err) => {
+    console.warn("Admin WA gateway config read error:", err);
   });
 }
 
@@ -311,6 +499,16 @@ function renderDashboardCoachSummary() {
   }
 }
 
+function formatReadableLocationCell(log) {
+  if (log.placeName) return log.placeName;
+  const txt = String(log.locationText || "").trim();
+  // Avoid displaying bare lat,lng coordinates when readable text is absent
+  if (/^-?\d+\.\d+\s*,\s*-?\d+\.\d+/.test(txt)) {
+    return "Lokasi GPS terdeteksi (klik Peta)";
+  }
+  return txt || "Lokasi tidak tersedia";
+}
+
 function renderCoachMonitorPanel() {
   const dateInput = document.getElementById("monitor-coach-date");
   const tbody = document.getElementById("coach-monitor-tbody");
@@ -323,9 +521,20 @@ function renderCoachMonitorPanel() {
   const selectedDate = (dateInput && dateInput.value) ? dateInput.value : todayStr;
   const logs = getCoachLoginsForDate(selectedDate);
 
+  hydrateMissingPlaceNames(logs);
+
   const linkPreviewEl = document.getElementById("coach-wa-link-preview");
   if (linkPreviewEl) {
     linkPreviewEl.textContent = getCoachAttendanceLink();
+  }
+
+  const gwBannerEl = document.getElementById("coach-wa-mode-badge");
+  if (gwBannerEl) {
+    const isAuto = Boolean(latestWaGatewayConfig && latestWaGatewayConfig.enabled && latestWaGatewayConfig.url);
+    gwBannerEl.textContent = isAuto
+      ? "⚡ Mode Otomatis Aktif (Kirim Langsung via WA Gateway Tanpa Keluar Web)"
+      : "📲 Mode Link WhatsApp (Klik Ringbell -> Buka WA + Link Web • Aktifkan WA Gateway di Pengaturan untuk kirim otomatis)";
+    gwBannerEl.className = isAuto ? "badge badge-paid" : "badge badge-package";
   }
 
   const attSessions = (typeof appState !== "undefined" && Array.isArray(appState.attendance))
@@ -375,7 +584,7 @@ function renderCoachMonitorPanel() {
         <td colspan="6" style="text-align:center;padding:34px;color:var(--slate-500);">
           <div style="font-size:1.8rem;margin-bottom:6px;">📋</div>
           <div style="font-weight:600;">Belum ada catatan pelatih login pada tanggal ${typeof formatDateIndo === "function" ? formatDateIndo(selectedDate) : selectedDate}.</div>
-          <div style="font-size:0.78rem;margin-top:4px;">Saat pelatih masuk lewat tab Mode Pelatih, nama, No. WA, tanggal, jam, perangkat, dan lokasi otomatis tercatat di sini.</div>
+          <div style="font-size:0.78rem;margin-top:4px;">Saat pelatih masuk lewat tab Mode Pelatih, nama, No. WA, tanggal, jam, perangkat, dan nama lokasi otomatis tercatat di sini.</div>
         </td>
       </tr>
     `;
@@ -388,6 +597,8 @@ function renderCoachMonitorPanel() {
     const dateLabel = typeof formatDateIndo === "function" ? formatDateIndo(l.loginDate) : l.loginDate;
     const isRecent = (nowMs - (Number(l.lastSeenAt) || Number(l.loginAt) || 0)) < 20 * 60 * 1000 && l.loginDate === todayStr;
     const coachPhone = resolveCoachPhoneForLog(l);
+    const presence = evaluateCoachPoolPresence(l);
+    const placeLabel = formatReadableLocationCell(l);
 
     const coachAttMatch = attSessions.some(a =>
       String(a.coach || "").trim().toLowerCase() === String(l.coachName || "").trim().toLowerCase()
@@ -397,11 +608,8 @@ function renderCoachMonitorPanel() {
       ? `<span class="badge badge-paid">✓ Sudah Absen${l.lastAttendanceTime ? ` (${escapeMonitorHtml(l.lastAttendanceTime)})` : ""}</span>`
       : `<span class="badge badge-unpaid">⏳ Belum Absen</span>`;
 
-    const locBadgeColor = l.locationStatus === "granted"
-      ? "color:var(--emerald-600);font-weight:600;"
-      : "color:var(--slate-600);";
     const mapBtn = l.mapUrl
-      ? `<a href="${escapeMonitorHtml(l.mapUrl)}" target="_blank" rel="noopener" class="btn btn-sm btn-outline" style="margin-top:4px;display:inline-flex;">🗺️ Buka Peta</a>`
+      ? `<a href="${escapeMonitorHtml(l.mapUrl)}" target="_blank" rel="noopener" class="btn btn-sm btn-outline" style="margin-top:5px;display:inline-flex;">🗺️ Buka Peta</a>`
       : "";
 
     const safeDateArg = escapeMonitorHtml(l.loginDate).replace(/'/g, "\\'");
@@ -429,21 +637,96 @@ function renderCoachMonitorPanel() {
           <div style="font-weight:600;">${escapeMonitorHtml(l.deviceLabel || "-")}</div>
           <div style="font-size:0.7rem;color:var(--slate-500);font-family:monospace;">${escapeMonitorHtml((l.deviceId || "").slice(0, 14))}</div>
         </td>
-        <td>
-          <div style="font-size:0.78rem;${locBadgeColor}">${escapeMonitorHtml(l.locationText || "-")}</div>
+        <td style="min-width:210px;">
+          <div style="font-size:0.8rem;font-weight:600;color:var(--navy-950);line-height:1.35;">📍 ${escapeMonitorHtml(placeLabel)}</div>
+          <div style="margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${presence.badgeHtml}
+          </div>
           ${mapBtn}
         </td>
         <td>${attBadge}</td>
         <td>
-          <button type="button" class="btn btn-sm btn-whatsapp btn-ringbell" onclick="sendCoachWhatsAppRingbell('${safeDateArg}', '${safeIdArg}')" title="Kirim peringatan belum absen &amp; link web ke WhatsApp pelatih">
-            🔔 Ingatkan WA
-          </button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-whatsapp btn-ringbell" onclick="sendCoachWhatsAppRingbell('${safeDateArg}', '${safeIdArg}')" title="Kirim peringatan belum absen &amp; link web ke WhatsApp pelatih">
+              🔔 Ingatkan WA
+            </button>
+            <button type="button" class="btn btn-sm btn-danger-outline" onclick="deleteCoachLoginRecord('${safeDateArg}', '${safeIdArg}')" title="Hapus catatan pelatih ini dari monitor">
+              🗑️ Hapus
+            </button>
+          </div>
         </td>
       </tr>
     `;
   }).join("");
 
   renderCoachNotificationsHistory();
+}
+
+async function deleteCoachLoginRecord(loginDate, logId) {
+  const bucket = latestCoachLoginsByDate && latestCoachLoginsByDate[loginDate];
+  const log = bucket && bucket[logId];
+  const label = log ? `${log.coachName} (${log.loginTime || ""})` : logId;
+
+  if (!confirm(`Hapus catatan masuk pelatih "${label}" dari monitor Admin?`)) {
+    return false;
+  }
+
+  if (bucket && bucket[logId]) {
+    delete bucket[logId];
+  }
+  renderCoachMonitorPanel();
+  renderDashboardCoachSummary();
+
+  if (typeof firebaseDb !== "undefined" && firebaseDb && isFirebaseConnected) {
+    try {
+      await firebaseDb.ref(`${COACH_LOGINS_PATH}/${loginDate}/${logId}`).remove();
+    } catch (err) {
+      if (typeof showToast === "function") {
+        showToast("Catatan dihapus lokal, gagal sinkron ke Cloud: " + err.message, "error");
+      }
+      return false;
+    }
+  }
+
+  if (typeof showToast === "function") {
+    showToast(`Catatan pelatih "${label}" berhasil dihapus.`, "info");
+  }
+  return true;
+}
+
+async function clearCoachLogsForDate() {
+  const dateInput = document.getElementById("monitor-coach-date");
+  const selectedDate = (dateInput && dateInput.value) ? dateInput.value : getLocalTodaySafe();
+  const logs = getCoachLoginsForDate(selectedDate);
+  if (logs.length === 0) {
+    if (typeof showToast === "function") showToast("Tidak ada catatan pelatih untuk dihapus pada tanggal ini.", "info");
+    return false;
+  }
+
+  const labelDate = typeof formatDateIndo === "function" ? formatDateIndo(selectedDate) : selectedDate;
+  if (!confirm(`Hapus semua (${logs.length}) catatan pelatih pada tanggal ${labelDate}?`)) {
+    return false;
+  }
+
+  delete latestCoachLoginsByDate[selectedDate];
+  renderCoachMonitorPanel();
+  renderDashboardCoachSummary();
+
+  if (typeof firebaseDb !== "undefined" && firebaseDb && isFirebaseConnected) {
+    try {
+      await firebaseDb.ref(`${COACH_LOGINS_PATH}/${selectedDate}`).remove();
+    } catch (err) {
+      if (typeof showToast === "function") {
+        showToast("Gagal menghapus log tanggal ini di Cloud: " + err.message, "error");
+      }
+      return false;
+    }
+  }
+
+  if (typeof showToast === "function") {
+    showToast(`Semua log pelatih tanggal ${labelDate} berhasil dibersihkan.`, "info");
+  }
+  return true;
 }
 
 function buildCoachWhatsAppReminderMessage(coachName, loginDate, loginTime, customNote = "") {
@@ -509,12 +792,12 @@ function editCoachLogPhone(loginDate, logId) {
   showToast(`Nomor WhatsApp ${log.coachName} disimpan (${entered.trim()}).`, "success");
 }
 
-function logWhatsAppReminderHistory(targetCoachName, rawPhone, message, linkUrl) {
+function logWhatsAppReminderHistory(targetCoachName, rawPhone, message, linkUrl, channel = "whatsapp") {
   const session = typeof getActiveSession === "function" ? getActiveSession() : null;
   const notifId = `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const payload = {
     id: notifId,
-    channel: "whatsapp",
+    channel,
     targetCoachName: targetCoachName || "Pelatih",
     targetPhone: normalizePhoneDisplay(rawPhone),
     message,
@@ -533,7 +816,62 @@ function logWhatsAppReminderHistory(targetCoachName, rawPhone, message, linkUrl)
   }
 }
 
-function openWhatsAppCoachWarning(targetCoachName, rawPhone, loginDate, loginTime, customNote = "") {
+async function dispatchWhatsAppGateway(waPhone, message, targetCoachName, linkUrl) {
+  const cfg = latestWaGatewayConfig || {};
+  if (!cfg.enabled || !cfg.url) {
+    throw new Error("WA Gateway belum diaktifkan.");
+  }
+
+  const endpoint = String(cfg.url).trim();
+  const token = String(cfg.token || "").trim();
+  const provider = cfg.provider || "fonnte";
+
+  let fetchOpts;
+  if (provider === "fonnte") {
+    const body = new URLSearchParams({
+      target: waPhone,
+      message,
+      countryCode: "62"
+    });
+    fetchOpts = {
+      method: "POST",
+      headers: Object.assign(
+        { "Content-Type": "application/x-www-form-urlencoded" },
+        token ? { Authorization: token } : {}
+      ),
+      body: body.toString()
+    };
+  } else {
+    fetchOpts = {
+      method: "POST",
+      headers: Object.assign(
+        { "Content-Type": "application/json" },
+        token ? { Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}` } : {}
+      ),
+      body: JSON.stringify({
+        phone: waPhone,
+        target: waPhone,
+        message,
+        coachName: targetCoachName,
+        linkUrl
+      })
+    };
+  }
+
+  const res = await fetch(endpoint, fetchOpts);
+  let resJson = null;
+  try {
+    resJson = await res.json();
+  } catch (e) {}
+
+  if (!res.ok || (resJson && resJson.status === false)) {
+    const reason = (resJson && (resJson.reason || resJson.message || resJson.error)) || `HTTP ${res.status}`;
+    throw new Error(reason);
+  }
+  return resJson || { status: true };
+}
+
+async function openWhatsAppCoachWarning(targetCoachName, rawPhone, loginDate, loginTime, customNote = "") {
   const waPhone = getCleanWaPhone(rawPhone);
   if (!waPhone) {
     showToast("Nomor WhatsApp pelatih tidak valid!", "error");
@@ -542,15 +880,27 @@ function openWhatsAppCoachWarning(targetCoachName, rawPhone, loginDate, loginTim
 
   const linkUrl = getCoachAttendanceLink();
   const msg = buildCoachWhatsAppReminderMessage(targetCoachName, loginDate, loginTime, customNote);
-  const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
 
+  if (latestWaGatewayConfig && latestWaGatewayConfig.enabled && latestWaGatewayConfig.url && typeof fetch === "function") {
+    try {
+      showToast(`Mengirim pengingat WA otomatis ke ${targetCoachName}...`, "info");
+      await dispatchWhatsAppGateway(waPhone, msg, targetCoachName, linkUrl);
+      logWhatsAppReminderHistory(targetCoachName, rawPhone, msg, linkUrl, "whatsapp_auto");
+      showToast(`✅ Pengingat WA otomatis terkirim ke ${targetCoachName} (${rawPhone}) tanpa keluar dari web!`, "success");
+      return true;
+    } catch (err) {
+      showToast(`WA Gateway gagal (${err.message}). Membuka WhatsApp manual sebagai cadangan...`, "error");
+    }
+  }
+
+  const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
   window.open(waUrl, "_blank");
-  logWhatsAppReminderHistory(targetCoachName, rawPhone, msg, linkUrl);
+  logWhatsAppReminderHistory(targetCoachName, rawPhone, msg, linkUrl, "whatsapp");
   showToast(`Membuka WhatsApp ${targetCoachName} (${rawPhone}) beserta link Absensi!`, "success");
   return true;
 }
 
-function sendCoachWhatsAppRingbell(loginDate, logId, customNote = "") {
+async function sendCoachWhatsAppRingbell(loginDate, logId, customNote = "") {
   const log = latestCoachLoginsByDate?.[loginDate]?.[logId];
   if (!log) return false;
 
@@ -615,13 +965,14 @@ function renderCoachNotificationsHistory() {
   container.innerHTML = list.map(n => {
     const dateLbl = typeof formatDateIndo === "function" && n.sentDate ? formatDateIndo(n.sentDate) : (n.sentDate || "-");
     const phoneBadge = n.targetPhone ? ` (${escapeMonitorHtml(n.targetPhone)})` : "";
+    const modeLabel = n.channel === "whatsapp_auto" ? "⚡ Terkirim Otomatis (WA Gateway)" : "📲 Dikirim via Link WA";
     return `
       <div class="coach-notif-history-item">
         <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <strong style="color:var(--navy-950);font-size:0.82rem;">📲 WA ke ${escapeMonitorHtml(n.targetCoachName || "Pelatih")}${phoneBadge}</strong>
           <span style="font-size:0.74rem;color:var(--slate-500);">${escapeMonitorHtml(dateLbl)} • ${escapeMonitorHtml(n.sentTime || "-")} (oleh ${escapeMonitorHtml(n.sentBy || "Admin")})</span>
         </div>
-        <div style="font-size:0.76rem;color:var(--emerald-600);font-weight:600;margin-top:3px;">✓ Link Absensi Pelatih disertakan (${escapeMonitorHtml(n.linkUrl || getCoachAttendanceLink())})</div>
+        <div style="font-size:0.76rem;color:var(--emerald-600);font-weight:600;margin-top:3px;">✓ ${modeLabel} • Link Absensi disertakan (${escapeMonitorHtml(n.linkUrl || getCoachAttendanceLink())})</div>
       </div>
     `;
   }).join("");

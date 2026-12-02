@@ -21,6 +21,13 @@ function renderSettings(options = {}) {
     setEl('set-bank-bri', s.bankBRI);
     setEl('set-qris-info', s.qrisInfo);
 
+    setEl('set-pool-name', s.poolName || s.clubName || 'Kolam Renang Utama');
+    const hasCoords = s.poolLat !== null && s.poolLat !== undefined && s.poolLat !== '' &&
+                      s.poolLng !== null && s.poolLng !== undefined && s.poolLng !== '';
+    setEl('set-pool-coords', hasCoords ? `${s.poolLat}, ${s.poolLng}` : '');
+    setEl('set-pool-radius', s.poolRadiusMeters || 200);
+    setEl('set-pool-address', s.poolAddress || s.address || '');
+
     // Logo Preview
     const logoPreview = document.getElementById('settings-logo-preview');
     const resolvedLogo = getClubLogoSrc(s.logo);
@@ -32,6 +39,8 @@ function renderSettings(options = {}) {
       logoPreview.src = resolvedLogo;
     }
   }
+
+  renderWaGatewaySettingsInputs(options);
 
   // Render packages list & device locks
   renderPackagesSettingList();
@@ -138,8 +147,32 @@ function removePackage(idx) {
   }
 }
 
+function parsePoolCoordinatesInput(raw) {
+  const m = /(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/.exec(String(raw || ''));
+  if (!m) return null;
+  const lat = Number(Number(m[1]).toFixed(6));
+  const lng = Number(Number(m[2]).toFixed(6));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return null;
+  }
+  return { lat, lng };
+}
+
 function handleSaveSettings(event) {
   event.preventDefault();
+
+  const poolCoordsRaw = (document.getElementById('set-pool-coords')?.value || '').trim();
+  let poolLat = null;
+  let poolLng = null;
+  if (poolCoordsRaw) {
+    const parsed = parsePoolCoordinatesInput(poolCoordsRaw);
+    if (!parsed) {
+      showToast("Format koordinat / link Google Maps kolam tidak valid (contoh: -6.917464, 107.619123).", "error");
+      return;
+    }
+    poolLat = parsed.lat;
+    poolLng = parsed.lng;
+  }
 
   appState.settings.clubName = document.getElementById('set-club-name').value.trim() || "Aqua Spartan Swimming Club";
   appState.settings.address = document.getElementById('set-club-address').value.trim();
@@ -150,9 +183,119 @@ function handleSaveSettings(event) {
   appState.settings.bankBRI = document.getElementById('set-bank-bri').value.trim();
   appState.settings.qrisInfo = document.getElementById('set-qris-info').value.trim();
 
+  appState.settings.poolName = (document.getElementById('set-pool-name')?.value || '').trim() || appState.settings.clubName;
+  appState.settings.poolLat = poolLat;
+  appState.settings.poolLng = poolLng;
+  appState.settings.poolRadiusMeters = Math.max(20, parseInt(document.getElementById('set-pool-radius')?.value, 10) || 200);
+  appState.settings.poolAddress = (document.getElementById('set-pool-address')?.value || '').trim();
+
   saveState();
   applyClubSettingsUI();
-  showToast("Pengaturan Klub & Rekening berhasil disimpan!", "success");
+  if (typeof renderCoachMonitorPanel === 'function') {
+    renderCoachMonitorPanel();
+  }
+  showToast("Pengaturan Klub, Lokasi Kolam & Rekening berhasil disimpan!", "success");
+}
+
+function useCurrentGpsForPoolLocation() {
+  if (!navigator.geolocation || typeof navigator.geolocation.getCurrentPosition !== 'function') {
+    showToast("GPS tidak didukung oleh browser ini.", "error");
+    return;
+  }
+  showToast("Mengambil lokasi GPS kolam saat ini...", "info");
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const lat = Number(Number(pos.coords.latitude || 0).toFixed(6));
+      const lng = Number(Number(pos.coords.longitude || 0).toFixed(6));
+      const coordsEl = document.getElementById('set-pool-coords');
+      const addrEl = document.getElementById('set-pool-address');
+      if (coordsEl) coordsEl.value = `${lat}, ${lng}`;
+
+      appState.settings.poolLat = lat;
+      appState.settings.poolLng = lng;
+      appState.settings.poolName = (document.getElementById('set-pool-name')?.value || '').trim() || appState.settings.clubName || 'Kolam Renang';
+      appState.settings.poolRadiusMeters = Math.max(20, parseInt(document.getElementById('set-pool-radius')?.value, 10) || 200);
+
+      if (typeof resolvePlaceNameFromCoords === 'function') {
+        const place = await resolvePlaceNameFromCoords(lat, lng);
+        if (place) {
+          if (addrEl) addrEl.value = place;
+          appState.settings.poolAddress = place;
+        }
+      }
+
+      saveState();
+      if (typeof renderCoachMonitorPanel === 'function') {
+        renderCoachMonitorPanel();
+      }
+      showToast("✅ Titik lokasi kolam berhasil dikunci dari GPS saat ini!", "success");
+    },
+    (err) => {
+      showToast(err && err.code === 1 ? "Izin lokasi GPS ditolak browser." : "Gagal mengambil koordinat GPS kolam.", "error");
+    },
+    { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+  );
+}
+
+function renderWaGatewaySettingsInputs(options = {}) {
+  if (options.skipSettingsInputs) return;
+  const cfg = (typeof latestWaGatewayConfig !== 'undefined' && latestWaGatewayConfig) ? latestWaGatewayConfig : {};
+  const enabledEl = document.getElementById('set-wa-gw-enabled');
+  const providerEl = document.getElementById('set-wa-gw-provider');
+  const urlEl = document.getElementById('set-wa-gw-url');
+  const tokenEl = document.getElementById('set-wa-gw-token');
+
+  if (enabledEl) enabledEl.checked = Boolean(cfg.enabled);
+  if (providerEl) providerEl.value = cfg.provider || 'fonnte';
+  if (urlEl) urlEl.value = cfg.url || '';
+  if (tokenEl) tokenEl.value = cfg.token || '';
+}
+
+async function handleSaveWaGatewaySettings(event) {
+  if (event) event.preventDefault();
+  const enabled = Boolean(document.getElementById('set-wa-gw-enabled')?.checked);
+  const provider = document.getElementById('set-wa-gw-provider')?.value || 'fonnte';
+  const url = (document.getElementById('set-wa-gw-url')?.value || '').trim();
+  const token = (document.getElementById('set-wa-gw-token')?.value || '').trim();
+
+  if (enabled && !url) {
+    showToast("Isi URL Endpoint WA Gateway terlebih dahulu jika ingin mengaktifkan kirim otomatis!", "error");
+    return false;
+  }
+
+  const nextCfg = {
+    enabled,
+    provider,
+    url,
+    token,
+    updatedAt: Date.now()
+  };
+
+  if (typeof latestWaGatewayConfig !== 'undefined') {
+    latestWaGatewayConfig = nextCfg;
+  }
+
+  try {
+    if (typeof ensureFirebaseReady === 'function' && typeof WA_GATEWAY_PATH !== 'undefined') {
+      const db = (typeof firebaseDb !== 'undefined' && firebaseDb) ? firebaseDb : await ensureFirebaseReady();
+      if (db && typeof isFirebaseConnected !== 'undefined' && isFirebaseConnected) {
+        await db.ref(WA_GATEWAY_PATH).set(nextCfg);
+      }
+    }
+    if (typeof renderCoachMonitorPanel === 'function') {
+      renderCoachMonitorPanel();
+    }
+    showToast(
+      enabled
+        ? "✅ Integrasi WhatsApp Gateway aktif! Klik Ringbell kini mengirim otomatis tanpa keluar web."
+        : "ℹ️ WA Gateway dinonaktifkan (menggunakan tautan WA langsung).",
+      "success"
+    );
+    return true;
+  } catch (err) {
+    showToast("Gagal menyimpan konfigurasi WA Gateway: " + err.message, "error");
+    return false;
+  }
 }
 
 // LOGO HANDLERS

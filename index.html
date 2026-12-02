@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=10" />
+  <link rel="stylesheet" href="css/app.css?v=11" />
 </head>
 <body class="auth-locked">
 
@@ -545,13 +545,16 @@
       <div class="card">
         <div class="card-header">
           <div class="card-title-group">
-            <h2>🗄️ Database Admin: Log Masuk Pelatih (Tanggal, Jam &amp; Lokasi)</h2>
-            <p>Memantau pelatih yang login pada tanggal terpilih beserta perangkat, lokasi GPS, dan status pengisian absen.</p>
+            <h2>🗄️ Database Admin: Log Masuk Pelatih (Alamat Tempat &amp; Deteksi Kolam)</h2>
+            <p>Otomatis mendeteksi nama tempat/alamat pelatih saat login, mengecek apakah benar berada di lokasi kolam, serta menyediakan tombol hapus &amp; ringbell WA.</p>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <input type="date" id="monitor-coach-date" class="input-control" onchange="renderCoachMonitorPanel()" />
             <button type="button" class="btn btn-sm btn-outline" onclick="const d=document.getElementById('monitor-coach-date'); if(d && typeof getLocalDateStr==='function'){d.value=getLocalDateStr(); renderCoachMonitorPanel();}">
               Hari Ini
+            </button>
+            <button type="button" class="btn btn-sm btn-danger-outline" onclick="clearCoachLogsForDate()">
+              🗑️ Hapus Log Tanggal Ini
             </button>
           </div>
         </div>
@@ -560,10 +563,10 @@
           <table class="data-table">
             <thead>
               <tr>
-                <th>Nama Pelatih</th>
+                <th>Nama Pelatih &amp; No. WA</th>
                 <th>Tanggal &amp; Jam Masuk</th>
                 <th>Perangkat</th>
-                <th>Lokasi Perangkat</th>
+                <th>Lokasi Tempat &amp; Area Kolam</th>
                 <th>Status Absen</th>
                 <th>Aksi</th>
               </tr>
@@ -580,8 +583,11 @@
         <div class="card-header">
           <div class="card-title-group">
             <h2>🔔 Kirim Peringatan Belum Absen via WhatsApp (+ Link Absensi)</h2>
-            <p>Cukup tekan ringbell pada tabel di atas atau pilih pelatih di bawah — pesan WA otomatis menyertakan peringatan belum absen &amp; link web langsung ke halaman Pelatih.</p>
+            <p>Tekan ringbell pada tabel di atas atau pilih pelatih di bawah — pesan WA otomatis menyertakan peringatan belum absen &amp; link langsung ke halaman Pelatih.</p>
           </div>
+        </div>
+        <div style="margin-bottom:14px;">
+          <span id="coach-wa-mode-badge" class="badge badge-package">📲 Mode Link WhatsApp</span>
         </div>
 
         <form id="coach-notif-form" onsubmit="sendCustomCoachWhatsAppFromForm(event)" class="form-grid" style="align-items:end;margin-bottom:16px;">
@@ -758,8 +764,35 @@
               <input type="text" id="set-qris-info" class="input-control" placeholder="Contoh: QRIS Tersedia di Meja Kasir" />
             </div>
 
+            <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;" />
+            <div style="font-weight:700;color:var(--navy-900);margin-bottom:-4px;">📍 Lokasi Kolam Renang Resmi (Auto-Deteksi Pelatih):</div>
+
+            <div class="form-group">
+              <label class="form-label">Nama Tempat Kolam Renang:</label>
+              <input type="text" id="set-pool-name" class="input-control" placeholder="Contoh: Kolam Renang Utama Aqua Spartan" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Titik Koordinat atau Link Google Maps Kolam:</label>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="text" id="set-pool-coords" class="input-control" style="flex:1;min-width:190px;" placeholder="Contoh: -6.917464, 107.619123 atau paste link Maps" />
+                <button type="button" class="btn btn-sm btn-outline" onclick="useCurrentGpsForPoolLocation()">
+                  📍 Ambil GPS Saat Ini
+                </button>
+              </div>
+            </div>
+            <div class="form-grid" style="gap:10px;">
+              <div class="form-group">
+                <label class="form-label">Radius Area Kolam (Meter):</label>
+                <input type="number" id="set-pool-radius" class="input-control" min="20" max="5000" value="200" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Alamat Lokasi Kolam:</label>
+                <input type="text" id="set-pool-address" class="input-control" placeholder="Terisi otomatis / manual" />
+              </div>
+            </div>
+
             <button type="submit" class="btn btn-primary" style="margin-top:10px;">
-              💾 Simpan Profil & Rekening
+              💾 Simpan Profil, Lokasi Kolam &amp; Rekening
             </button>
           </form>
         </div>
@@ -840,6 +873,43 @@
             <div id="settings-device-locks-list" style="display:flex;flex-direction:column;gap:10px;">
               <!-- Rendered via JS -->
             </div>
+          </div>
+
+          <!-- Optional WhatsApp Gateway Integration -->
+          <div class="card" id="settings-wa-gateway-card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2>⚡ Kirim WA Otomatis (WA Gateway API)</h2>
+                <p>Opsional: hubungkan API Gateway / Webhook WA agar klik Ringbell mengirim pesan langsung di background tanpa membuka tab WhatsApp</p>
+              </div>
+            </div>
+            <form onsubmit="handleSaveWaGatewaySettings(event)" style="display:flex;flex-direction:column;gap:12px;">
+              <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;font-weight:700;color:var(--navy-950);cursor:pointer;">
+                <input type="checkbox" id="set-wa-gw-enabled" style="width:18px;height:18px;" />
+                Aktifkan Kirim Otomatis Tanpa Keluar Web
+              </label>
+              <div class="form-group">
+                <label class="form-label" for="set-wa-gw-provider">Tipe Provider Gateway:</label>
+                <select id="set-wa-gw-provider" class="select-control">
+                  <option value="fonnte">Fonnte API (POST x-www-form-urlencoded)</option>
+                  <option value="webhook">Custom Webhook JSON (Wablas / Worker / Bot Sendiri)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="set-wa-gw-url">URL Endpoint API / Webhook:</label>
+                <input type="url" id="set-wa-gw-url" class="input-control" placeholder="Contoh: https://api.fonnte.com/send atau URL webhook Anda" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="set-wa-gw-token">Token / API Key Authorization:</label>
+                <input type="password" id="set-wa-gw-token" class="input-control" placeholder="Masukkan token API gateway..." autocomplete="off" />
+              </div>
+              <div style="font-size:0.75rem;color:var(--slate-500);line-height:1.45;">
+                Catatan teknis: Tanpa layanan WA Gateway/Bot, browser tidak diizinkan oleh WhatsApp mengirim pesan secara otomatis di background dan akan membuka <code>wa.me</code> manual. Pastikan endpoint/webhook Anda mengizinkan request CORS dari domain web ini.
+              </div>
+              <button type="submit" class="btn btn-primary">
+                💾 Simpan Konfigurasi WA Gateway
+              </button>
+            </form>
           </div>
         </div>
       </div>
@@ -1158,18 +1228,18 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=10"></script>
-  <script src="js/signature-data.js?v=10"></script>
-  <script src="js/firebase-auth.js?v=10"></script>
-  <script src="js/coach-monitor.js?v=10"></script>
-  <script src="js/app.js?v=10"></script>
-  <script src="js/students.js?v=10"></script>
-  <script src="js/payments.js?v=10"></script>
-  <script src="js/attendance.js?v=10"></script>
-  <script src="js/reports.js?v=10"></script>
-  <script src="js/receipt-card.js?v=10"></script>
-  <script src="js/whatsapp.js?v=10"></script>
-  <script src="js/settings.js?v=10"></script>
+  <script src="js/logo-data.js?v=11"></script>
+  <script src="js/signature-data.js?v=11"></script>
+  <script src="js/firebase-auth.js?v=11"></script>
+  <script src="js/coach-monitor.js?v=11"></script>
+  <script src="js/app.js?v=11"></script>
+  <script src="js/students.js?v=11"></script>
+  <script src="js/payments.js?v=11"></script>
+  <script src="js/attendance.js?v=11"></script>
+  <script src="js/reports.js?v=11"></script>
+  <script src="js/receipt-card.js?v=11"></script>
+  <script src="js/whatsapp.js?v=11"></script>
+  <script src="js/settings.js?v=11"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

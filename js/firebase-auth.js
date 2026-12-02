@@ -20,6 +20,7 @@ const ADMIN_DEVICES_PATH = `${ADMIN_DB_PATH}/adminDevices`;
 const COACH_LOGINS_PATH = `${ADMIN_DB_PATH}/coachLogins`;
 const COACH_CONTACTS_PATH = `${ADMIN_DB_PATH}/coachContacts`;
 const COACH_NOTIFICATIONS_PATH = `${ADMIN_DB_PATH}/coachNotifications`;
+const WA_GATEWAY_PATH = `${ADMIN_DB_PATH}/waGatewayConfig`;
 const DEVICE_ID_KEY = "AQUA_SPARTAN_DEVICE_ID";
 const CLIENT_ID_KEY = "AQUA_SPARTAN_CLIENT_ID";
 const SESSION_KEY = "AQUA_SPARTAN_SESSION_v2";
@@ -610,6 +611,7 @@ function forceLogout(reason) {
     firebaseDb.ref(COACH_LOGINS_PATH).off();
     firebaseDb.ref(COACH_CONTACTS_PATH).off();
     firebaseDb.ref(COACH_NOTIFICATIONS_PATH).off();
+    firebaseDb.ref(WA_GATEWAY_PATH).off();
   }
 
   // Clear sensitive state from memory when locking
