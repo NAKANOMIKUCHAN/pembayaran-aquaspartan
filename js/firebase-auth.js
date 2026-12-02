@@ -1,5 +1,5 @@
 /**
- * Aqua Spartan Swimming Club - Firebase Realtime Sync, Role Login (Admin / Pelatih) & 4-Device Lock
+ * Aqua Spartan Swimming Club - Firebase Realtime Sync, Role Login (Admin Multi-Device / Pelatih)
  */
 
 const FIREBASE_CONFIG = {
@@ -15,11 +15,16 @@ const FIREBASE_CONFIG = {
 
 const FIREBASE_SDK_VERSION = "10.14.1";
 const FIREBASE_ROOT_PATH = "aquaSpartanDB";
+const ADMIN_DB_PATH = `${FIREBASE_ROOT_PATH}/adminDatabase`;
+const ADMIN_DEVICES_PATH = `${ADMIN_DB_PATH}/adminDevices`;
+const COACH_LOGINS_PATH = `${ADMIN_DB_PATH}/coachLogins`;
+const COACH_NOTIFICATIONS_PATH = `${ADMIN_DB_PATH}/coachNotifications`;
 const DEVICE_ID_KEY = "AQUA_SPARTAN_DEVICE_ID";
 const CLIENT_ID_KEY = "AQUA_SPARTAN_CLIENT_ID";
 const SESSION_KEY = "AQUA_SPARTAN_SESSION_v2";
 const PENDING_SYNC_KEY = "AQUA_SPARTAN_PENDING_SYNC";
 const PENDING_ATTENDANCE_SYNC_KEY = "AQUA_SPARTAN_PENDING_ATT_SYNC";
+const PENDING_COACH_LOGIN_KEY = "AQUA_SPARTAN_PENDING_COACH_LOGIN_v1";
 
 const AUTHORIZED_ACCOUNTS = [
   {
@@ -250,17 +255,22 @@ function saveAdminSession(acc) {
   return session;
 }
 
-function saveCoachSession(coachName) {
+function saveCoachSession(coachName, logId = "", loginDate = "") {
   const cleanName = String(coachName || "").trim() || "Pelatih Kolam";
+  const now = Date.now();
+  const fallbackDate = typeof getLocalDateStr === "function" ? getLocalDateStr(now) : new Date(now).toISOString().slice(0, 10);
+  const devId = getOrCreateDeviceId();
   const session = {
     roleType: "pelatih",
     accountId: "pelatih",
     username: "pelatih",
     displayName: cleanName,
     role: "Pelatih",
-    deviceId: getOrCreateDeviceId(),
+    deviceId: devId,
     deviceLabel: getDeviceLabel(),
-    loginAt: Date.now()
+    coachLogId: logId || `cl_${now}_${devId.slice(0, 10)}`,
+    coachLoginDate: loginDate || fallbackDate,
+    loginAt: now
   };
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   return session;
@@ -339,8 +349,13 @@ function attachConnectionWatcher() {
 
     if (session.roleType === "admin" && localStorage.getItem(PENDING_SYNC_KEY) === "1") {
       pushStateToFirebase();
-    } else if (session.roleType === "pelatih" && localStorage.getItem(PENDING_ATTENDANCE_SYNC_KEY) === "1") {
-      pushAttendanceOnlyToFirebase();
+    } else if (session.roleType === "pelatih") {
+      if (localStorage.getItem(PENDING_ATTENDANCE_SYNC_KEY) === "1") {
+        pushAttendanceOnlyToFirebase();
+      }
+      if (localStorage.getItem(PENDING_COACH_LOGIN_KEY) && typeof flushPendingCoachLoginLog === "function") {
+        flushPendingCoachLoginLog();
+      }
     }
   });
 }
@@ -419,7 +434,7 @@ function setLoginSubmitting(submitting) {
   const btn = document.getElementById("login-submit-btn");
   if (!btn) return;
   btn.disabled = submitting;
-  btn.textContent = submitting ? "Memverifikasi Perangkat..." : "🔓 Masuk sebagai Admin";
+  btn.textContent = submitting ? "Memverifikasi Akun..." : "🔓 Masuk sebagai Admin";
 }
 
 function togglePasswordVisibility() {
@@ -446,73 +461,31 @@ async function handleAdminLoginSubmit(event) {
 
   setLoginSubmitting(true);
   try {
-    const db = await withTimeout(
-      ensureFirebaseReady(),
-      8000,
-      "Tidak dapat terhubung ke server Firebase. Periksa koneksi internet Anda."
-    );
-
     const devId = getOrCreateDeviceId();
-    const locksRef = db.ref(`${FIREBASE_ROOT_PATH}/deviceLocks`);
-    const snap = await withTimeout(
-      locksRef.once("value"),
-      8000,
-      "Gagal memverifikasi slot perangkat ke server Firebase."
-    );
-    const locks = snap.val() || {};
-    latestDeviceLocks = locks;
-
-    // 1. Check if this account is already bound to a different device
-    const accountLock = locks[acc.id];
-    if (accountLock && accountLock.deviceId && accountLock.deviceId !== devId) {
-      throw new Error(
-        `Akun "${acc.displayName}" sudah terkunci di perangkat lain (${accountLock.deviceLabel || "Perangkat Terdaftar"}). ` +
-        `Maksimal 1 akun untuk 1 perangkat. Lepas perangkat lama lewat menu Pengaturan jika ingin pindah perangkat.`
-      );
-    }
-
-    // 2. Check if this device is already bound to a different account
-    const conflictingSlot = Object.entries(locks).find(
-      ([slotId, lock]) => slotId !== acc.id && lock && lock.deviceId === devId
-    );
-    if (conflictingSlot) {
-      const [, otherLock] = conflictingSlot;
-      throw new Error(
-        `Perangkat ini masih terikat ke akun "${otherLock.displayName || conflictingSlot[0]}". ` +
-        `Lepas slot perangkat akun tersebut dulu di Pengaturan sebelum ganti akun.`
-      );
-    }
-
-    // 3. Check total distinct active devices <= 4
-    const distinctDevices = new Set(
-      Object.values(locks)
-        .filter(l => l && l.deviceId)
-        .map(l => l.deviceId)
-    );
-    if (!distinctDevices.has(devId) && distinctDevices.size >= 4) {
-      throw new Error("Kuota maksimal 4 perangkat Admin sudah penuh. Lepas salah satu perangkat di Pengaturan terlebih dahulu.");
-    }
-
-    // Bind device slot in Firebase
     const now = Date.now();
-    await withTimeout(
-      db.ref(`${FIREBASE_ROOT_PATH}/deviceLocks/${acc.id}`).set({
-        accountId: acc.id,
-        username: acc.username,
-        displayName: acc.displayName,
-        role: acc.role,
-        deviceId: devId,
-        deviceLabel: getDeviceLabel(),
-        boundAt: (accountLock && accountLock.boundAt) || now,
-        lastSeenAt: now
-      }),
-      8000,
-      "Gagal menyimpan kunci perangkat ke Firebase."
-    );
+    try {
+      const db = await withTimeout(ensureFirebaseReady(), 4500, "Timeout koneksi Firebase.");
+      await withTimeout(
+        db.ref(`${ADMIN_DEVICES_PATH}/${acc.id}__${devId}`).set({
+          accountId: acc.id,
+          username: acc.username,
+          displayName: acc.displayName,
+          role: acc.role,
+          deviceId: devId,
+          deviceLabel: getDeviceLabel(),
+          loginAt: now,
+          lastSeenAt: now
+        }),
+        4500,
+        "Timeout pencatatan perangkat Admin."
+      );
+    } catch (cloudErr) {
+      console.warn("Multi-device Admin registration deferred:", cloudErr.message);
+    }
 
     const session = saveAdminSession(acc);
     unlockAppShell(session);
-    showToast(`Selamat datang, ${acc.displayName}! Mode Admin real-time aktif.`, "success");
+    showToast(`Selamat datang, ${acc.displayName}! Mode Admin multi-perangkat aktif.`, "success");
   } catch (err) {
     showLoginError(err.message || "Gagal login Admin.");
   } finally {
@@ -526,8 +499,33 @@ function handleCoachLoginSubmit(event) {
 
   const coachInput = document.getElementById("login-coach-name");
   const coachName = coachInput ? coachInput.value.trim() : "";
-  const session = saveCoachSession(coachName || "Pelatih Kolam");
+  if (!coachName) {
+    showLoginError("Harap masukkan Nama Pelatih / Coach terlebih dahulu agar tercatat di monitor Admin.");
+    if (coachInput) coachInput.focus();
+    return;
+  }
+
+  if (typeof requestCoachNotificationPermission === "function") {
+    requestCoachNotificationPermission(true);
+  }
+
+  const logEntry = (typeof createCoachLoginRecord === "function") ? createCoachLoginRecord(coachName) : null;
+  const session = saveCoachSession(
+    coachName,
+    logEntry ? logEntry.id : "",
+    logEntry ? logEntry.loginDate : ""
+  );
+
+  if (logEntry && typeof savePendingCoachLoginLog === "function") {
+    savePendingCoachLoginLog(logEntry);
+  }
+
   unlockAppShell(session);
+
+  if (logEntry && typeof startCoachLocationAndLogSync === "function") {
+    startCoachLocationAndLogSync(logEntry);
+  }
+
   showToast(`Masuk sebagai ${session.displayName} (Absensi Latihan).`, "success");
 }
 
@@ -577,6 +575,7 @@ function unlockAppShell(session) {
     if (typeof initCoachLocalCache === "function") initCoachLocalCache();
     if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
     if (typeof renderAttendance === "function") renderAttendance();
+    if (typeof updateCoachNotificationBadgeUI === "function") updateCoachNotificationBadgeUI();
     if (typeof switchTab === "function") switchTab("attendance");
   }
 
@@ -588,9 +587,15 @@ function forceLogout(reason) {
   isSyncAttached = false;
   isDeviceWatchAttached = false;
 
+  if (typeof detachCoachMonitorListeners === "function") {
+    detachCoachMonitorListeners();
+  }
+
   if (firebaseDb) {
     firebaseDb.ref(FIREBASE_ROOT_PATH).off();
-    firebaseDb.ref(`${FIREBASE_ROOT_PATH}/deviceLocks`).off();
+    firebaseDb.ref(ADMIN_DEVICES_PATH).off();
+    firebaseDb.ref(COACH_LOGINS_PATH).off();
+    firebaseDb.ref(COACH_NOTIFICATIONS_PATH).off();
   }
 
   // Clear sensitive state from memory when locking
@@ -609,7 +614,7 @@ function handleLogoutClick() {
   const session = getActiveSession();
   const isAdmin = session && session.roleType === "admin";
   const msg = isAdmin
-    ? "Keluar dari sesi Admin di perangkat ini?\n(Slot perangkat Anda tetap tersimpan agar aman dari perangkat lain.)"
+    ? "Keluar dari sesi Admin di perangkat ini?\nAnda tetap dapat masuk kembali dari perangkat mana saja."
     : "Keluar dari Mode Pelatih dan kembali ke halaman Login?";
   if (confirm(msg)) {
     forceLogout("");
@@ -721,30 +726,43 @@ async function startFirebaseRealtimeSync() {
 
   try {
     const db = await ensureFirebaseReady();
+    const devId = getOrCreateDeviceId();
 
-    if (session.roleType === "admin" && !isDeviceWatchAttached) {
-      isDeviceWatchAttached = true;
-      const devId = getOrCreateDeviceId();
+    if (session.roleType === "admin") {
+      if (!isDeviceWatchAttached) {
+        isDeviceWatchAttached = true;
 
-      db.ref(`${FIREBASE_ROOT_PATH}/deviceLocks`).on("value", (snap) => {
-        const locks = snap.val() || {};
-        latestDeviceLocks = locks;
+        db.ref(ADMIN_DEVICES_PATH).on("value", (snap) => {
+          latestDeviceLocks = snap.val() || {};
+          if (typeof renderDeviceLocksPanel === "function") {
+            renderDeviceLocksPanel();
+          }
+        });
 
-        const currentSession = getActiveSession();
-        if (!currentSession || currentSession.roleType !== "admin") return;
+        db.ref(`${ADMIN_DEVICES_PATH}/${session.accountId}__${devId}`).update({
+          accountId: session.accountId,
+          username: session.username,
+          displayName: session.displayName,
+          role: session.role,
+          deviceId: devId,
+          deviceLabel: getDeviceLabel(),
+          lastSeenAt: Date.now()
+        }).catch(() => {});
+      }
 
-        const myLock = locks[currentSession.accountId];
-        if (!myLock || myLock.deviceId !== devId) {
-          forceLogout("Slot perangkat untuk akun Admin ini telah dilepas/di-reset. Silakan login ulang.");
-          return;
-        }
-
-        if (typeof renderDeviceLocksPanel === "function") {
-          renderDeviceLocksPanel();
-        }
-      });
-
-      db.ref(`${FIREBASE_ROOT_PATH}/deviceLocks/${session.accountId}/lastSeenAt`).set(Date.now()).catch(() => {});
+      if (typeof attachAdminMonitorListeners === "function") {
+        attachAdminMonitorListeners(db);
+      }
+    } else if (session.roleType === "pelatih") {
+      if (typeof flushPendingCoachLoginLog === "function") {
+        flushPendingCoachLoginLog();
+      }
+      if (session.coachLoginDate && session.coachLogId) {
+        db.ref(`${COACH_LOGINS_PATH}/${session.coachLoginDate}/${session.coachLogId}/lastSeenAt`).set(Date.now()).catch(() => {});
+      }
+      if (typeof attachCoachNotificationListener === "function") {
+        attachCoachNotificationListener(db, session);
+      }
     }
 
     if (!isSyncAttached) {
@@ -849,6 +867,9 @@ function pushAttendanceOnlyToFirebase() {
     .then(() => {
       localStorage.removeItem(PENDING_ATTENDANCE_SYNC_KEY);
       updateCloudStatusPill();
+      if (typeof touchCoachAttendanceHeartbeat === "function") {
+        touchCoachAttendanceHeartbeat();
+      }
     })
     .catch((err) => {
       console.error("Firebase attendance update error:", err);
@@ -877,75 +898,69 @@ function renderDeviceLocksPanel() {
   if (!container) return;
 
   const devId = getOrCreateDeviceId();
-  const locks = latestDeviceLocks || {};
-  const activeSlots = AUTHORIZED_ACCOUNTS.filter(acc => locks[acc.id] && locks[acc.id].deviceId).length;
+  const deviceEntries = Object.entries(latestDeviceLocks || {})
+    .filter(([, item]) => item && item.deviceId)
+    .map(([key, item]) => Object.assign({ _key: key }, item));
 
   if (countEl) {
-    countEl.textContent = `${activeSlots} / 4 Perangkat Terdaftar`;
+    countEl.textContent = `${deviceEntries.length} Perangkat Terhubung (Multi-Device)`;
   }
 
   container.innerHTML = AUTHORIZED_ACCOUNTS.map(acc => {
-    const lock = locks[acc.id];
-    const isBound = !!(lock && lock.deviceId);
-    const isThisDevice = isBound && lock.deviceId === devId;
+    const accDevices = deviceEntries
+      .filter(d => d.accountId === acc.id)
+      .sort((a, b) => (Number(b.lastSeenAt) || 0) - (Number(a.lastSeenAt) || 0));
 
-    const statusBadge = isThisDevice
-      ? `<span class="badge badge-paid">✓ Perangkat Ini</span>`
-      : isBound
-      ? `<span class="badge badge-package">🔒 Terkunci</span>`
-      : `<span class="badge badge-inactive">Slot Kosong</span>`;
-
-    const metaText = isBound
-      ? `${lock.deviceLabel || "Perangkat Terdaftar"} • Aktif: ${formatTimeAgoShort(lock.lastSeenAt || lock.boundAt)}`
-      : "Belum terikat ke perangkat mana pun";
+    const devicesHtml = accDevices.length > 0
+      ? accDevices.map(d => {
+          const isThisDevice = d.deviceId === devId;
+          const badge = isThisDevice
+            ? `<span class="badge badge-paid">✓ Perangkat Ini</span>`
+            : `<span class="badge badge-package">🌐 Perangkat Aktif</span>`;
+          return `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--slate-200);flex-wrap:wrap;">
+              <div style="font-size:0.76rem;color:var(--slate-600);">
+                ${badge} <strong>${d.deviceLabel || "Perangkat"}</strong> • Aktif: ${formatTimeAgoShort(d.lastSeenAt || d.loginAt)}
+              </div>
+              <button type="button" class="btn btn-sm btn-outline" onclick="releaseDeviceSlot('${d._key}')">
+                Hapus Catatan
+              </button>
+            </div>
+          `;
+        }).join("")
+      : `<div style="font-size:0.76rem;color:var(--slate-500);margin-top:4px;">Belum ada perangkat tercatat • Bebas login dari perangkat mana saja</div>`;
 
     return `
-      <div class="device-slot-row">
-        <div>
+      <div class="device-slot-row" style="display:block;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <strong style="color:var(--navy-950);">${acc.displayName}</strong>
-            <code style="font-size:0.74rem;background:var(--slate-100);padding:2px 6px;border-radius:4px;color:var(--slate-600);">${acc.username}</code>
-            ${statusBadge}
+            <span class="badge badge-package" style="font-size:0.7rem;">${acc.role}</span>
           </div>
-          <div style="font-size:0.76rem;color:var(--slate-500);margin-top:3px;">${metaText}</div>
+          <span style="font-size:0.74rem;color:var(--emerald-600);font-weight:700;">${accDevices.length} Perangkat</span>
         </div>
-        ${isBound ? `
-          <button type="button" class="btn btn-sm btn-danger-outline" onclick="releaseDeviceSlot('${acc.id}')">
-            ${isThisDevice ? "🚪 Logout & Lepas" : "🔓 Lepas Slot"}
-          </button>
-        ` : `<span style="font-size:0.75rem;color:var(--slate-400);">Siap login</span>`}
+        ${devicesHtml}
       </div>
     `;
   }).join("");
 }
 
-async function releaseDeviceSlot(accountId) {
-  const acc = AUTHORIZED_ACCOUNTS.find(a => a.id === accountId);
-  if (!acc) return;
-
-  const devId = getOrCreateDeviceId();
-  const lock = latestDeviceLocks && latestDeviceLocks[accountId];
-  const isSelf = lock && lock.deviceId === devId;
-
-  const confirmMsg = isSelf
-    ? `Logout dan lepas kunci perangkat ini dari akun "${acc.displayName}"?\nSetelah dilepas, akun ini bisa dipakai login di perangkat baru.`
-    : `Lepas kunci perangkat "${lock ? lock.deviceLabel : ''}" dari akun "${acc.displayName}"?\nPerangkat tersebut akan langsung keluar dan slotnya bisa dipakai perangkat baru.`;
-
-  if (!confirm(confirmMsg)) return;
+async function releaseDeviceSlot(entryKey) {
+  if (!entryKey) return;
+  if (!confirm("Hapus catatan perangkat ini dari daftar riwayat Pengaturan?\n(Akun tetap bisa login bebas di seluruh perangkat.)")) {
+    return;
+  }
 
   try {
     const db = await withTimeout(ensureFirebaseReady(), 7000, "Koneksi Firebase sedang offline.");
     await withTimeout(
-      db.ref(`${FIREBASE_ROOT_PATH}/deviceLocks/${accountId}`).remove(),
+      db.ref(`${ADMIN_DEVICES_PATH}/${entryKey}`).remove(),
       7000,
-      "Gagal melepas slot perangkat di Firebase."
+      "Gagal menghapus catatan perangkat di Firebase."
     );
-    showToast(`Slot perangkat akun ${acc.displayName} berhasil dilepas.`, "info");
-    if (isSelf) {
-      forceLogout("Anda telah logout dan melepas kunci perangkat ini.");
-    }
+    showToast("Catatan perangkat berhasil dihapus dari daftar.", "info");
   } catch (err) {
-    showToast(err.message || "Gagal melepas slot perangkat.", "error");
+    showToast(err.message || "Gagal menghapus catatan perangkat.", "error");
   }
 }
 

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=8" />
+  <link rel="stylesheet" href="css/app.css?v=9" />
 </head>
 <body class="auth-locked">
 
@@ -57,7 +57,7 @@
             </div>
           </div>
           <div class="auth-hint-box">
-            🔒 Terkunci otomatis maksimal <strong>4 perangkat</strong> (1 akun = 1 perangkat aktif).
+            🌐 1 akun Admin dapat digunakan di <strong>seluruh perangkat</strong> secara bersamaan (HP, tablet, &amp; laptop).
           </div>
           <button type="submit" id="login-submit-btn" class="btn btn-primary btn-lg" style="width:100%;">
             🔓 Masuk sebagai Admin
@@ -70,11 +70,11 @@
         <form onsubmit="handleCoachLoginSubmit(event)" class="auth-form">
           <div class="auth-coach-info">
             <strong>🏊 Mode Khusus Pelatih Kolam</strong>
-            <p>Langsung masuk ke halaman <strong>Absensi Latihan</strong> untuk mencatat kehadiran atlet. Data keuangan & pembayaran SPP tidak ditampilkan di mode ini.</p>
+            <p>Langsung masuk ke halaman <strong>Absensi Latihan</strong>. Tanggal, jam masuk, perangkat, dan lokasi otomatis tercatat ke database Admin.</p>
           </div>
           <div class="form-group">
-            <label class="form-label" for="login-coach-name">Nama Pelatih / Coach (Opsional)</label>
-            <input type="text" id="login-coach-name" class="input-control" placeholder="Contoh: Coach Rian" />
+            <label class="form-label" for="login-coach-name">Nama Pelatih / Coach *</label>
+            <input type="text" id="login-coach-name" class="input-control" placeholder="Contoh: Coach Rian" required />
           </div>
           <button type="submit" class="btn btn-success btn-lg" style="width:100%;">
             🏊 Masuk ke Absensi Latihan
@@ -152,6 +152,10 @@
         <button class="nav-tab-btn" data-tab="attendance" onclick="switchTab('attendance')">
           <span class="tab-icon">📅</span>
           <span>Absensi Latihan</span>
+        </button>
+        <button class="nav-tab-btn admin-only" data-tab="coach-monitor" onclick="switchTab('coach-monitor')">
+          <span class="tab-icon">👮</span>
+          <span>Monitor Pelatih</span>
         </button>
         <button class="nav-tab-btn admin-only" data-tab="reports" onclick="switchTab('reports')">
           <span class="tab-icon">📈</span>
@@ -254,6 +258,17 @@
         <div style="width:100%;height:10px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
           <div id="stat-collection-bar" style="width:0%;height:100%;background:linear-gradient(90deg, #0284c7, #10b981);transition:width 0.4s ease;"></div>
         </div>
+      </div>
+
+      <!-- Coach Login Today Summary Strip -->
+      <div class="dash-coach-strip admin-only">
+        <div>
+          <strong style="color:var(--navy-950);">👮 Pelatih Masuk Hari Ini: <span id="dash-coach-today-count" style="color:#0284c7;">0 Login</span></strong>
+          <div id="dash-coach-today-names" style="font-size:0.78rem;color:var(--slate-500);margin-top:2px;">Belum ada pelatih masuk hari ini</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline" onclick="switchTab('coach-monitor')">
+          📋 Lihat Log, Lokasi &amp; Kirim Pengingat Absen →
+        </button>
       </div>
 
       <!-- Quick Billing Status Table -->
@@ -456,6 +471,14 @@
           </div>
         </div>
 
+        <!-- Coach Notification Permission Banner (Pelatih Only) -->
+        <div id="coach-notif-perm-bar" class="coach-notif-perm-bar pelatih-only">
+          <div id="coach-notif-perm-status">🔔 Notifikasi pengingat dari Admin aktif selama halaman terbuka.</div>
+          <button type="button" id="coach-notif-perm-btn" class="btn btn-sm btn-success" style="display:none;" onclick="requestCoachNotificationPermission(true)">
+            🔔 Aktifkan Notifikasi HP
+          </button>
+        </div>
+
         <!-- Attendance Toolbar Controls -->
         <div class="period-bar" style="margin-bottom:16px;">
           <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
@@ -486,6 +509,109 @@
 
         <!-- Attendance Cards Grid -->
         <div id="attendance-cards-container" class="attendance-grid">
+          <!-- Rendered via JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         TAB 4B: MONITOR PELATIH & NOTIFIKASI ABSEN (DATABASE ADMIN)
+         ====================================================================== -->
+    <section id="tab-coach-monitor" class="tab-pane admin-only">
+      <div class="stats-grid" style="margin-bottom:20px;">
+        <div class="stat-card stat-blue">
+          <div class="stat-icon-wrap">👮</div>
+          <div class="stat-body">
+            <div class="stat-label">Login Pelatih (Tanggal Dipilih)</div>
+            <div class="stat-value" id="stat-coach-logins-count">0 Kali Masuk</div>
+            <div class="stat-hint">Tercatat otomatis saat pelatih login</div>
+          </div>
+        </div>
+        <div class="stat-card stat-green">
+          <div class="stat-icon-wrap">📱</div>
+          <div class="stat-body">
+            <div class="stat-label">Perangkat Pelatih Unik</div>
+            <div class="stat-value" id="stat-coach-devices-count">0 Perangkat</div>
+            <div class="stat-hint">Meliputi tanggal, jam, &amp; lokasi masuk</div>
+          </div>
+        </div>
+        <div class="stat-card stat-amber">
+          <div class="stat-icon-wrap">📅</div>
+          <div class="stat-body">
+            <div class="stat-label">Status Absensi Latihan</div>
+            <div class="stat-value" id="stat-coach-att-status">Belum Ada Absen</div>
+            <div class="stat-hint">Berdasarkan catatan absen tanggal ini</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Coach Login History Table Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>🗄️ Database Admin: Log Masuk Pelatih (Tanggal, Jam &amp; Lokasi)</h2>
+            <p>Memantau pelatih yang login pada tanggal terpilih beserta perangkat, lokasi GPS, dan status pengisian absen.</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input type="date" id="monitor-coach-date" class="input-control" onchange="renderCoachMonitorPanel()" />
+            <button type="button" class="btn btn-sm btn-outline" onclick="const d=document.getElementById('monitor-coach-date'); if(d && typeof getLocalDateStr==='function'){d.value=getLocalDateStr(); renderCoachMonitorPanel();}">
+              Hari Ini
+            </button>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Nama Pelatih</th>
+                <th>Tanggal &amp; Jam Masuk</th>
+                <th>Perangkat</th>
+                <th>Lokasi Perangkat</th>
+                <th>Status Absen</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="coach-monitor-tbody">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Send Reminder Notification Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>🔔 Kirim Notifikasi Pengingat Absen ke Perangkat Pelatih</h2>
+            <p>Kirim pengingat instan ke perangkat pelatih yang sudah login agar tidak lupa mengisi Absensi Latihan.</p>
+          </div>
+        </div>
+
+        <form id="coach-notif-form" onsubmit="sendReminderFromMonitorForm(event)" class="form-grid" style="align-items:end;margin-bottom:16px;">
+          <div class="form-group">
+            <label class="form-label" for="coach-notif-target">Tujuan Perangkat Pelatih</label>
+            <select id="coach-notif-target" class="select-control">
+              <option value="all">Semua Perangkat Pelatih yang Login</option>
+            </select>
+          </div>
+          <div class="form-group col-span-2">
+            <label class="form-label" for="coach-notif-message">Pesan Pengingat</label>
+            <input type="text" id="coach-notif-message" class="input-control" value="Jangan lupa isi Absensi Latihan hari ini ya, Coach!" required />
+          </div>
+          <div class="form-group">
+            <button type="submit" class="btn btn-primary" style="width:100%;">
+              🔔 Kirim Notifikasi Sekarang
+            </button>
+          </div>
+        </form>
+
+        <div class="auth-hint-box" style="margin-bottom:14px;">
+          ℹ️ Notifikasi muncul secara <strong>real-time</strong> berupa popup layar + bunyi/getar + notifikasi browser/HP pada perangkat pelatih yang sedang login/membuka aplikasi.
+        </div>
+
+        <div style="font-size:0.84rem;font-weight:700;color:var(--navy-900);margin-bottom:8px;">Riwayat Pengingat Terkirim:</div>
+        <div id="coach-notif-history-list" style="display:flex;flex-direction:column;gap:8px;">
           <!-- Rendered via JS -->
         </div>
       </div>
@@ -696,14 +822,14 @@
             </div>
           </div>
 
-          <!-- Admin Accounts & 4-Device Lock -->
+          <!-- Admin Multi-Device Connections -->
           <div class="card" id="settings-devices-card">
             <div class="card-header">
               <div class="card-title-group">
-                <h2>🔐 Akses Admin & Kunci 4 Perangkat</h2>
-                <p>Maksimal 4 akun Admin aktif (1 akun = 1 perangkat terikat)</p>
+                <h2>🌐 Akses Admin Multi-Perangkat</h2>
+                <p>1 akun Admin dapat login dan aktif di seluruh perangkat secara bersamaan</p>
               </div>
-              <span id="settings-device-count" class="badge badge-package">0 / 4 Perangkat</span>
+              <span id="settings-device-count" class="badge badge-package">0 Perangkat Terhubung</span>
             </div>
             <div id="settings-device-locks-list" style="display:flex;flex-direction:column;gap:10px;">
               <!-- Rendered via JS -->
@@ -952,12 +1078,16 @@
               </div>
             </div>
           </div>
+
+          <div id="rec-wa-target-info" class="receipt-wa-target no-print"></div>
         </div>
       </div>
       <div class="modal-footer no-print">
         <button class="btn btn-outline" onclick="closeModal('receipt-modal')">Tutup</button>
-        <button class="btn btn-outline" onclick="printReceipt()">🖨️ Cetak Kuitansi</button>
-        <button class="btn btn-success" onclick="downloadReceiptPNG()">📥 Download Kuitansi HD (PNG)</button>
+        <button class="btn btn-outline" onclick="printReceipt()">🖨️ Cetak</button>
+        <button class="btn btn-whatsapp" onclick="sendReceiptDirectWAFromModal()">📲 Kirim Kuitansi ke Nomor WA</button>
+        <button class="btn btn-primary" onclick="shareReceiptImageWithoutSaving()">📤 Bagikan Gambar (Tanpa Simpan)</button>
+        <button class="btn btn-outline btn-sm" onclick="downloadReceiptPNG()" title="Simpan file gambar PNG manual jika diperlukan">📥 Simpan PNG</button>
       </div>
     </div>
   </div>
@@ -1016,23 +1146,49 @@
     </div>
   </div>
 
+  <!-- ========================================================================
+       MODAL 5: NOTIFIKASI PENGINGAT ABSEN PELATIH (REAL-TIME DARI ADMIN)
+       ======================================================================== -->
+  <div id="coach-reminder-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:460px;">
+      <div class="modal-header" style="background:linear-gradient(135deg,#0284c7,#06152d);color:#fff;">
+        <h3 style="color:#fff;">🔔 Pengingat Absensi Latihan</h3>
+        <button class="modal-close-btn" style="color:#fff;" onclick="acknowledgeCoachNotification()">✕</button>
+      </div>
+      <div class="modal-body" style="padding:22px;">
+        <div style="font-size:0.78rem;color:var(--slate-500);margin-bottom:8px;" id="coach-reminder-modal-meta">
+          Dikirim oleh Admin
+        </div>
+        <div id="coach-reminder-modal-msg" style="font-size:1.05rem;font-weight:700;color:var(--navy-950);line-height:1.5;background:#f0f9ff;padding:14px 16px;border-radius:10px;border:1px solid #bae6fd;">
+          Jangan lupa isi Absensi Latihan hari ini ya, Coach!
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-success" style="width:100%;" onclick="acknowledgeCoachNotification()">
+          ✓ Mengerti &amp; Isi Absensi Sekarang
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container"></div>
 
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=8"></script>
-  <script src="js/signature-data.js?v=8"></script>
-  <script src="js/firebase-auth.js?v=8"></script>
-  <script src="js/app.js?v=8"></script>
-  <script src="js/students.js?v=8"></script>
-  <script src="js/payments.js?v=8"></script>
-  <script src="js/attendance.js?v=8"></script>
-  <script src="js/reports.js?v=8"></script>
-  <script src="js/receipt-card.js?v=8"></script>
-  <script src="js/whatsapp.js?v=8"></script>
-  <script src="js/settings.js?v=8"></script>
+  <script src="js/logo-data.js?v=9"></script>
+  <script src="js/signature-data.js?v=9"></script>
+  <script src="js/firebase-auth.js?v=9"></script>
+  <script src="js/coach-monitor.js?v=9"></script>
+  <script src="js/app.js?v=9"></script>
+  <script src="js/students.js?v=9"></script>
+  <script src="js/payments.js?v=9"></script>
+  <script src="js/attendance.js?v=9"></script>
+  <script src="js/reports.js?v=9"></script>
+  <script src="js/receipt-card.js?v=9"></script>
+  <script src="js/whatsapp.js?v=9"></script>
+  <script src="js/settings.js?v=9"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

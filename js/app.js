@@ -34,6 +34,22 @@ function getCurrentYearMonth() {
   return `${yr}-${mo}`;
 }
 
+function getLocalDateStr(d = new Date()) {
+  const dt = d instanceof Date ? d : new Date(d);
+  const yr = dt.getFullYear();
+  const mo = String(dt.getMonth() + 1).padStart(2, '0');
+  const day = String(dt.getDate()).padStart(2, '0');
+  return `${yr}-${mo}-${day}`;
+}
+
+function getLocalTimeStr(d = new Date()) {
+  const dt = d instanceof Date ? d : new Date(d);
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mm = String(dt.getMinutes()).padStart(2, '0');
+  const ss = String(dt.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
 function getSelectableYearList(extraYears = []) {
   const currYr = new Date().getFullYear();
   const years = new Set();
@@ -165,10 +181,13 @@ function initCoachLocalCache() {
 
 function resetMemoryStateForLock() {
   appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
-  ["dashboard-billing-tbody", "students-tbody", "payments-tbody", "report-monthly-tbody", "attendance-cards-container"].forEach(id => {
+  ["dashboard-billing-tbody", "students-tbody", "payments-tbody", "report-monthly-tbody", "attendance-cards-container", "coach-monitor-tbody", "coach-notif-history-list"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = "";
   });
+  if (typeof clearMonitorMemoryForLogout === "function") {
+    clearMonitorMemoryForLogout();
+  }
 }
 
 // Local Cache + Firebase Cloud Storage
@@ -241,6 +260,9 @@ function renderAllViews(options = {}) {
   renderReports();
   if (typeof renderSettings === "function") {
     renderSettings(options);
+  }
+  if (typeof renderCoachMonitorPanel === "function") {
+    renderCoachMonitorPanel();
   }
 }
 
@@ -345,6 +367,7 @@ function switchTab(tabId) {
   if (tabId === 'students') renderStudents();
   if (tabId === 'payments') renderPayments();
   if (tabId === 'attendance') renderAttendance();
+  if (tabId === 'coach-monitor' && typeof renderCoachMonitorPanel === 'function') renderCoachMonitorPanel();
   if (tabId === 'reports') renderReports();
   if (tabId === 'settings') renderSettings();
 }

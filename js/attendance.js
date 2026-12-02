@@ -2,7 +2,7 @@
  * Aqua Spartan Swimming Club - Attendance & Training Session Tracker
  */
 
-let currentAttendanceDate = new Date().toISOString().slice(0, 10);
+let currentAttendanceDate = (typeof getLocalDateStr === "function") ? getLocalDateStr() : new Date().toISOString().slice(0, 10);
 let currentAttendanceSession = "Sore 16.00";
 
 function renderAttendance() {

@@ -54,24 +54,19 @@ Terima kasih atas kepercayaannya bersama ${s.clubName}. Salam olahraga & sehat s
 }
 
 // 2. PAYMENT RECEIPT CONFIRMATION (BUKTI PEMBAYARAN SPP)
-function sendWhatsAppReceipt(paymentId) {
+function getReceiptWhatsAppPayload(paymentId) {
   const p = appState.payments.find(x => x.id === paymentId);
-  if (!p) return;
+  if (!p) return null;
   const student = appState.students.find(s => s.id === p.studentId);
   const s = appState.settings;
 
   const phone = student ? formatPhoneForWA(student.phone) : "";
-  if (!phone) {
-    showToast("Nomor WhatsApp murid tidak ditemukan!", "error");
-    return;
-  }
-
   const msg =
 `*BUKTI PEMBAYARAN RESMI (KUITANSI)*
 *${s.clubName.toUpperCase()}*
 ----------------------------------------
-Yth. *${student.parent || 'Orang Tua / Wali'}*
-Orang tua dari: *${student.name}* (ID: ${student.id})
+Yth. *${student ? (student.parent || 'Orang Tua / Wali') : 'Orang Tua / Wali'}*
+Orang tua dari: *${student ? student.name : p.studentId}* (ID: ${student ? student.id : p.studentId})
 
 Alhamdulillah, pembayaran SPP les renang telah kami terima dengan rincian sbb:
 🧾 *No. Kuitansi:* *${p.id}*
@@ -82,11 +77,30 @@ Alhamdulillah, pembayaran SPP les renang telah kami terima dengan rincian sbb:
 📝 *Catatan:* ${p.note || 'Lunas'}
 ✅ *Status:* *LUNAS*
 
-Kuitansi cetak resmi dan kartu anggota digital juga dapat diunduh melalui aplikasi.
+Dokumen resmi sah diterbitkan oleh ${s.clubName}.
 Terima kasih telah mempercayakan latihan renang ananda bersama kami. 🙏`;
 
-  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
-  showToast(`Membuka WhatsApp untuk mengirim kuitansi ${p.id}...`, "info");
+  return {
+    payment: p,
+    student,
+    phone,
+    rawPhone: student ? (student.phone || "") : "",
+    message: msg,
+    waUrl: phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : ""
+  };
+}
+
+function sendWhatsAppReceipt(paymentId) {
+  const payload = getReceiptWhatsAppPayload(paymentId);
+  if (!payload) return false;
+  if (!payload.phone) {
+    showToast("Nomor WhatsApp murid tidak ditemukan! Lengkapi di Data Murid.", "error");
+    return false;
+  }
+
+  window.open(payload.waUrl, '_blank');
+  showToast(`Membuka WhatsApp untuk mengirim kuitansi ${payload.payment.id} ke ${payload.rawPhone}...`, "info");
+  return true;
 }
 
 // 3. DIRECT CHAT
