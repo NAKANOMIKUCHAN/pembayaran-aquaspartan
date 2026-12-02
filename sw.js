@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aqua-spartan-cache-v6';
+const CACHE_NAME = 'aqua-spartan-cache-v7';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -6,8 +6,8 @@ const ASSETS_TO_CACHE = [
   './assets/logo.png',
   './js/qrcode.js',
   './js/logo-data.js',
+  './js/firebase-auth.js',
   './js/app.js',
-  './js/firebase-sync.js',
   './js/students.js',
   './js/payments.js',
   './js/attendance.js',
@@ -39,12 +39,15 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const reqUrl = new URL(event.request.url);
+  if (reqUrl.origin !== self.location.origin) return;
+
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
         if (networkResponse && networkResponse.status === 200) {
           const copy = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
         }
         return networkResponse;
       })

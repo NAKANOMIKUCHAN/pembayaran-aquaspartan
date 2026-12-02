@@ -10,11 +10,81 @@
   <meta property="og:description" content="Sistem Manajemen Atlet, Presensi Latihan & Pembayaran SPP Renang" />
   <meta property="og:image" content="https://nakanomikuchan.github.io/pembayaran-aquaspartan/assets/logo.png" />
   <title>Aqua Spartan Swimming Club — Sistem Manajemen & Pembayaran SPP</title>
+  <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=5" />
+  <link rel="stylesheet" href="css/app.css?v=7" />
 </head>
-<body>
+<body class="auth-locked">
+
+  <!-- ========================================================================
+       LOGIN & ROLE GATE SCREEN (ADMIN 4 AKUN / PELATIH ABSENSI)
+       ======================================================================== -->
+  <div id="auth-gate-screen" class="auth-gate-screen no-print">
+    <div class="auth-card">
+      <div class="auth-brand-head">
+        <div class="auth-logo-wrap">
+          <img src="assets/logo.png" alt="Logo Aqua Spartan" class="dynamic-club-logo" onerror="if(window.DEFAULT_CLUB_LOGO&&this.src!==window.DEFAULT_CLUB_LOGO)this.src=window.DEFAULT_CLUB_LOGO;" />
+        </div>
+        <h2 class="dynamic-club-name">Aqua Spartan Swimming Club</h2>
+        <p>Sistem Manajemen Atlet, Absensi & Pembayaran SPP</p>
+      </div>
+
+      <!-- Role Switcher Tabs -->
+      <div class="login-role-tabs">
+        <button type="button" class="login-role-tab active" data-role="admin" onclick="selectLoginRole('admin')">
+          🛡️ Admin (4 Akun)
+        </button>
+        <button type="button" class="login-role-tab" data-role="pelatih" onclick="selectLoginRole('pelatih')">
+          🏊 Pelatih (Absensi)
+        </button>
+      </div>
+
+      <div id="login-error-box" class="login-error-box" style="display:none;"></div>
+
+      <!-- Panel Admin -->
+      <div id="login-panel-admin">
+        <form onsubmit="handleAdminLoginSubmit(event)" class="auth-form">
+          <div class="form-group">
+            <label class="form-label" for="login-username">Username Admin</label>
+            <input type="text" id="login-username" class="input-control" placeholder="ghoits / kak sambas / teh sari / teh linda" autocomplete="username" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="login-password">Password</label>
+            <div class="password-input-wrap">
+              <input type="password" id="login-password" class="input-control" placeholder="Masukkan password akun..." autocomplete="current-password" required />
+              <button type="button" id="login-toggle-pw" class="pw-toggle-btn" onclick="togglePasswordVisibility()" title="Tampilkan/Sembunyikan Password">👁️</button>
+            </div>
+          </div>
+          <div class="auth-hint-box">
+            🔒 Terkunci otomatis maksimal <strong>4 perangkat</strong> (1 akun = 1 perangkat aktif).
+          </div>
+          <button type="submit" id="login-submit-btn" class="btn btn-primary btn-lg" style="width:100%;">
+            🔓 Masuk sebagai Admin
+          </button>
+        </form>
+      </div>
+
+      <!-- Panel Pelatih -->
+      <div id="login-panel-pelatih" style="display:none;">
+        <form onsubmit="handleCoachLoginSubmit(event)" class="auth-form">
+          <div class="auth-coach-info">
+            <strong>🏊 Mode Khusus Pelatih Kolam</strong>
+            <p>Langsung masuk ke halaman <strong>Absensi Latihan</strong> untuk mencatat kehadiran atlet. Data keuangan & pembayaran SPP tidak ditampilkan di mode ini.</p>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="login-coach-name">Nama Pelatih / Coach (Opsional)</label>
+            <input type="text" id="login-coach-name" class="input-control" placeholder="Contoh: Coach Rian" />
+          </div>
+          <button type="submit" class="btn btn-success btn-lg" style="width:100%;">
+            🏊 Masuk ke Absensi Latihan
+          </button>
+        </form>
+      </div>
+
+      <div id="login-device-badge" class="login-device-badge">Perangkat Anda: -</div>
+    </div>
+  </div>
 
   <!-- ========================================================================
        TOP HEADER
@@ -28,7 +98,7 @@
         <div class="brand-info">
           <h1>
             <span class="dynamic-club-name">Aqua Spartan Swimming Club</span>
-            <span class="brand-badge">PRO v2.0</span>
+            <span id="header-role-badge" class="brand-badge">PRO v2.0</span>
           </h1>
           <p>
             <span>🏊 Sistem Manajemen Atlet & Pembayaran SPP</span>
@@ -39,16 +109,23 @@
       <div class="header-actions">
         <div class="header-status-pill no-print">
           <span class="status-dot"></span>
-          <span id="save-status-text">Tersimpan Otomatis</span>
+          <span id="save-status-text">Menghubungkan Cloud...</span>
+        </div>
+        <div class="header-status-pill no-print" id="logged-user-pill">
+          <span id="logged-user-icon">🛡️</span>
+          <span id="logged-user-name">-</span>
         </div>
         <div class="header-status-pill no-print" style="font-family:monospace;font-weight:700;">
           <span id="live-time">00:00:00</span>
         </div>
-        <button class="btn btn-sm btn-accent no-print" onclick="openNewPaymentModal()">
+        <button class="btn btn-sm btn-accent no-print admin-only" onclick="openNewPaymentModal()">
           💳 + Catat SPP
         </button>
-        <button class="btn btn-sm btn-primary no-print" onclick="openAddStudentModal()">
+        <button class="btn btn-sm btn-primary no-print admin-only" onclick="openAddStudentModal()">
           🏊 + Murid Baru
+        </button>
+        <button class="btn btn-sm btn-outline no-print header-logout-btn" onclick="handleLogoutClick()" title="Keluar / Ganti Role">
+          🚪 Keluar
         </button>
       </div>
     </div>
@@ -60,15 +137,15 @@
   <nav class="app-nav no-print">
     <div class="nav-container">
       <div class="nav-tabs">
-        <button class="nav-tab-btn active" data-tab="dashboard" onclick="switchTab('dashboard')">
+        <button class="nav-tab-btn active admin-only" data-tab="dashboard" onclick="switchTab('dashboard')">
           <span class="tab-icon">📊</span>
           <span>Dashboard</span>
         </button>
-        <button class="nav-tab-btn" data-tab="students" onclick="switchTab('students')">
+        <button class="nav-tab-btn admin-only" data-tab="students" onclick="switchTab('students')">
           <span class="tab-icon">🏊</span>
           <span>Data Murid / Atlet</span>
         </button>
-        <button class="nav-tab-btn" data-tab="payments" onclick="switchTab('payments')">
+        <button class="nav-tab-btn admin-only" data-tab="payments" onclick="switchTab('payments')">
           <span class="tab-icon">💳</span>
           <span>Pembayaran SPP</span>
         </button>
@@ -76,17 +153,17 @@
           <span class="tab-icon">📅</span>
           <span>Absensi Latihan</span>
         </button>
-        <button class="nav-tab-btn" data-tab="reports" onclick="switchTab('reports')">
+        <button class="nav-tab-btn admin-only" data-tab="reports" onclick="switchTab('reports')">
           <span class="tab-icon">📈</span>
           <span>Laporan & Keuangan</span>
         </button>
-        <button class="nav-tab-btn" data-tab="settings" onclick="switchTab('settings')">
+        <button class="nav-tab-btn admin-only" data-tab="settings" onclick="switchTab('settings')">
           <span class="tab-icon">⚙️</span>
           <span>Pengaturan & Backup</span>
         </button>
       </div>
 
-      <div class="nav-quick-actions">
+      <div class="nav-quick-actions admin-only">
         <button class="btn btn-sm btn-outline" onclick="changePeriod(-1)" title="Bulan Sebelumnya">◀</button>
         <span class="badge badge-package active-period-label" style="font-size:0.82rem;padding:6px 12px;">-</span>
         <button class="btn btn-sm btn-outline" onclick="changePeriod(1)" title="Bulan Berikutnya">▶</button>
@@ -599,6 +676,20 @@
               </button>
             </div>
           </div>
+
+          <!-- Admin Accounts & 4-Device Lock -->
+          <div class="card" id="settings-devices-card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h2>🔐 Akses Admin & Kunci 4 Perangkat</h2>
+                <p>Maksimal 4 akun Admin aktif (1 akun = 1 perangkat terikat)</p>
+              </div>
+              <span id="settings-device-count" class="badge badge-package">0 / 4 Perangkat</span>
+            </div>
+            <div id="settings-device-locks-list" style="display:flex;flex-direction:column;gap:10px;">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -910,19 +1001,17 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
-  <script src="js/qrcode.js?v=5"></script>
-  <script src="js/logo-data.js?v=5"></script>
-  <script src="js/app.js?v=5"></script>
-  <script src="js/firebase-sync.js?v=6"></script>
-  <script src="js/students.js?v=5"></script>
-  <script src="js/payments.js?v=5"></script>
-  <script src="js/attendance.js?v=5"></script>
-  <script src="js/reports.js?v=5"></script>
-  <script src="js/receipt-card.js?v=5"></script>
-  <script src="js/whatsapp.js?v=5"></script>
-  <script src="js/settings.js?v=5"></script>
+  <script src="js/qrcode.js?v=7"></script>
+  <script src="js/logo-data.js?v=7"></script>
+  <script src="js/firebase-auth.js?v=7"></script>
+  <script src="js/app.js?v=7"></script>
+  <script src="js/students.js?v=7"></script>
+  <script src="js/payments.js?v=7"></script>
+  <script src="js/attendance.js?v=7"></script>
+  <script src="js/reports.js?v=7"></script>
+  <script src="js/receipt-card.js?v=7"></script>
+  <script src="js/whatsapp.js?v=7"></script>
+  <script src="js/settings.js?v=7"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

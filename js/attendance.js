@@ -19,12 +19,13 @@ function renderAttendance() {
   if (sessionSelect) currentAttendanceSession = sessionSelect.value;
 
   // Find or create session record
+  const activeCoach = (typeof getActiveCoachName === "function" && getActiveCoachName()) || appState.settings.adminName || "Coach";
   let sessionRecord = appState.attendance.find(a => a.date === currentAttendanceDate && a.session === currentAttendanceSession);
   if (!sessionRecord) {
     sessionRecord = {
       date: currentAttendanceDate,
       session: currentAttendanceSession,
-      coach: appState.settings.adminName || "Coach",
+      coach: activeCoach,
       records: {}
     };
   }
@@ -108,15 +109,18 @@ function getStatusColor(status) {
 }
 
 function setAttendanceStatus(studentId, status) {
+  const activeCoach = (typeof getActiveCoachName === "function" && getActiveCoachName()) || appState.settings.adminName || "Coach";
   let session = appState.attendance.find(a => a.date === currentAttendanceDate && a.session === currentAttendanceSession);
   if (!session) {
     session = {
       date: currentAttendanceDate,
       session: currentAttendanceSession,
-      coach: appState.settings.adminName || "Coach",
+      coach: activeCoach,
       records: {}
     };
     appState.attendance.push(session);
+  } else {
+    session.coach = activeCoach;
   }
 
   session.records[studentId] = status;
@@ -125,15 +129,18 @@ function setAttendanceStatus(studentId, status) {
 }
 
 function markAllPresent() {
+  const activeCoach = (typeof getActiveCoachName === "function" && getActiveCoachName()) || appState.settings.adminName || "Coach";
   let session = appState.attendance.find(a => a.date === currentAttendanceDate && a.session === currentAttendanceSession);
   if (!session) {
     session = {
       date: currentAttendanceDate,
       session: currentAttendanceSession,
-      coach: appState.settings.adminName || "Coach",
+      coach: activeCoach,
       records: {}
     };
     appState.attendance.push(session);
+  } else {
+    session.coach = activeCoach;
   }
 
   const activeStudents = appState.students.filter(s => s.status === 'Aktif');

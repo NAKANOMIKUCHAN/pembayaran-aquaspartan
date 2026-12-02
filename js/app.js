@@ -1,10 +1,12 @@
 /**
  * Aqua Spartan Swimming Club - Core Application Engine
- * State Management, Local & IndexedDB Persistence, Utilities
+ * State Management, Local & Cloud Persistence, Role Guards, Utilities
  */
 
 // Global App State
 const APP_STORAGE_KEY = 'AQUA_SPARTAN_DB_v3';
+const ACTIVE_MONTH_KEY = 'AQUA_SPARTAN_ACTIVE_MONTH';
+const COACH_CACHE_KEY = 'AQUA_SPARTAN_COACH_CACHE_v1';
 
 function getClubLogoSrc(customLogo) {
   if (customLogo && typeof customLogo === 'string' && customLogo.trim() !== '') {
@@ -48,17 +50,84 @@ const DEFAULT_STATE = {
 
 let appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
 
-// IndexedDB Helper
+function saveLocalOnlyState() {
+  try {
+    localStorage.setItem(ACTIVE_MONTH_KEY, appState.activeMonth || getCurrentYearMonth());
+    localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(appState));
+  } catch (e) {
+    console.error("Local storage save error:", e);
+  }
+}
+
+function saveCoachLocalCache() {
+  try {
+    localStorage.setItem(COACH_CACHE_KEY, JSON.stringify({
+      settings: appState.settings,
+      students: appState.students,
+      attendance: appState.attendance
+    }));
+  } catch (e) {
+    console.warn("Coach cache save error:", e);
+  }
+}
+
+function initCoachLocalCache() {
+  try {
+    const raw = localStorage.getItem(COACH_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      appState.settings = {
+        clubName: (parsed.settings && parsed.settings.clubName) || DEFAULT_STATE.settings.clubName,
+        logo: getClubLogoSrc(parsed.settings && parsed.settings.logo)
+      };
+      appState.students = Array.isArray(parsed.students) ? parsed.students : [];
+      appState.attendance = Array.isArray(parsed.attendance) ? parsed.attendance : [];
+    } else {
+      appState.settings = {
+        clubName: DEFAULT_STATE.settings.clubName,
+        logo: getClubLogoSrc()
+      };
+      appState.students = [];
+      appState.attendance = [];
+    }
+    appState.packages = [];
+    appState.payments = [];
+  } catch (e) {
+    console.warn("Coach cache load error:", e);
+  }
+}
+
+function resetMemoryStateForLock() {
+  appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+  ["dashboard-billing-tbody", "students-tbody", "payments-tbody", "report-monthly-tbody", "attendance-cards-container"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = "";
+  });
+}
+
+// Local Cache + Firebase Cloud Storage
 function initStorage() {
   try {
+    const savedMonth = localStorage.getItem(ACTIVE_MONTH_KEY);
+    if (savedMonth) {
+      appState.activeMonth = savedMonth;
+    }
+
     const raw = localStorage.getItem(APP_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       appState = Object.assign({}, DEFAULT_STATE, parsed);
+      if (savedMonth) appState.activeMonth = savedMonth;
       appState.settings = Object.assign({}, DEFAULT_STATE.settings, parsed.settings || {});
       appState.settings.logo = getClubLogoSrc(appState.settings.logo);
+      appState.packages = Array.isArray(parsed.packages) && parsed.packages.length > 0
+        ? parsed.packages
+        : JSON.parse(JSON.stringify(DEFAULT_STATE.packages));
+      appState.students = Array.isArray(parsed.students) ? parsed.students : [];
+      appState.payments = Array.isArray(parsed.payments) ? parsed.payments : [];
+      appState.attendance = Array.isArray(parsed.attendance) ? parsed.attendance : [];
     } else {
-      saveState({ skipCloud: true });
+      saveLocalOnlyState();
     }
   } catch (e) {
     console.warn("Storage load error:", e);
@@ -67,23 +136,45 @@ function initStorage() {
 
 function saveState(options) {
   const opts = options || {};
-  try {
-    localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(appState));
-    if (!opts.skipCloud && typeof pushStateToCloud === 'function') {
-      pushStateToCloud(appState);
-    } else {
-      updateStorageStatusIndicator(true);
+  if (typeof isAdminRole === "function" && !isAdminRole()) {
+    saveCoachLocalCache();
+    if (!opts.skipCloud && typeof pushAttendanceOnlyToFirebase === "function") {
+      pushAttendanceOnlyToFirebase();
     }
-  } catch (e) {
-    console.error("Storage save error:", e);
-    updateStorageStatusIndicator(false);
+    return;
+  }
+
+  saveLocalOnlyState();
+  if (!opts.skipCloud && typeof pushStateToFirebase === "function") {
+    pushStateToFirebase();
+  } else {
+    updateStorageStatusIndicator(true);
   }
 }
 
 function updateStorageStatusIndicator(saved) {
+  if (typeof updateCloudStatusPill === "function") {
+    updateCloudStatusPill();
+    return;
+  }
   const el = document.getElementById('save-status-text');
-  if (el && typeof cloudReady !== 'undefined' && !cloudReady) {
+  if (el) {
     el.textContent = saved ? "Tersimpan Otomatis" : "Penyimpanan Offline";
+  }
+}
+
+function renderAllViews(options = {}) {
+  if (typeof isAdminRole === "function" && !isAdminRole()) {
+    if (typeof renderAttendance === "function") renderAttendance();
+    return;
+  }
+  renderDashboard();
+  renderStudents();
+  renderPayments();
+  renderAttendance();
+  renderReports();
+  if (typeof renderSettings === "function") {
+    renderSettings(options);
   }
 }
 
@@ -178,6 +269,10 @@ function closeModal(modalId) {
 
 // TAB NAVIGATION CONTROLLER
 function switchTab(tabId) {
+  if (typeof isAdminRole === "function" && !isAdminRole() && tabId !== "attendance") {
+    tabId = "attendance";
+  }
+
   document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.nav-tab-btn').forEach(btn => btn.classList.remove('active'));
 
@@ -206,7 +301,7 @@ function changePeriod(direction) {
   if (mo < 1) { mo = 12; yr--; }
 
   appState.activeMonth = `${yr}-${String(mo).padStart(2, '0')}`;
-  saveState({ skipCloud: true });
+  saveLocalOnlyState();
   updatePeriodUI();
   renderDashboard();
   renderPayments();
@@ -216,7 +311,7 @@ function changePeriod(direction) {
 function setPeriodMonth(val) {
   if (!val) return;
   appState.activeMonth = val;
-  saveState({ skipCloud: true });
+  saveLocalOnlyState();
   updatePeriodUI();
   renderDashboard();
   renderPayments();
@@ -233,16 +328,13 @@ function updatePeriodUI() {
 
 // INITIALIZATION
 window.addEventListener('DOMContentLoaded', () => {
-  initStorage();
-  updatePeriodUI();
-  applyClubSettingsUI();
-  renderDashboard();
-  renderStudents();
-  renderPayments();
-  renderAttendance();
-  renderReports();
-  if (typeof initFirebaseRealtimeSync === 'function') {
-    initFirebaseRealtimeSync();
+  if (typeof bootstrapAuthAndApp === "function") {
+    bootstrapAuthAndApp();
+  } else {
+    initStorage();
+    updatePeriodUI();
+    applyClubSettingsUI();
+    renderAllViews();
   }
 
   // Close modals when clicking backdrop

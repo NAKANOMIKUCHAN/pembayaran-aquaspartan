@@ -2,37 +2,42 @@
  * Aqua Spartan Swimming Club - Settings & Database Backup Module
  */
 
-function renderSettings() {
+function renderSettings(options = {}) {
   applyClubSettingsUI();
 
-  const s = appState.settings;
-  const setEl = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.value = val || '';
-  };
-
-  setEl('set-club-name', s.clubName);
-  setEl('set-club-address', s.address);
-  setEl('set-club-phone', s.phone);
-  setEl('set-admin-name', s.adminName);
-  setEl('set-bank-bca', s.bankBCA);
-  setEl('set-bank-mandiri', s.bankMandiri);
-  setEl('set-bank-bri', s.bankBRI);
-  setEl('set-qris-info', s.qrisInfo);
-
-  // Logo Preview
-  const logoPreview = document.getElementById('settings-logo-preview');
-  const resolvedLogo = getClubLogoSrc(s.logo);
-  if (logoPreview) {
-    logoPreview.onerror = () => {
-      const fallback = getClubLogoSrc();
-      if (logoPreview.src !== fallback) logoPreview.src = fallback;
+  if (!options.skipSettingsInputs) {
+    const s = appState.settings;
+    const setEl = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.value = val || '';
     };
-    logoPreview.src = resolvedLogo;
+
+    setEl('set-club-name', s.clubName);
+    setEl('set-club-address', s.address);
+    setEl('set-club-phone', s.phone);
+    setEl('set-admin-name', s.adminName);
+    setEl('set-bank-bca', s.bankBCA);
+    setEl('set-bank-mandiri', s.bankMandiri);
+    setEl('set-bank-bri', s.bankBRI);
+    setEl('set-qris-info', s.qrisInfo);
+
+    // Logo Preview
+    const logoPreview = document.getElementById('settings-logo-preview');
+    const resolvedLogo = getClubLogoSrc(s.logo);
+    if (logoPreview) {
+      logoPreview.onerror = () => {
+        const fallback = getClubLogoSrc();
+        if (logoPreview.src !== fallback) logoPreview.src = fallback;
+      };
+      logoPreview.src = resolvedLogo;
+    }
   }
 
-  // Render packages list
+  // Render packages list & device locks
   renderPackagesSettingList();
+  if (typeof renderDeviceLocksPanel === 'function') {
+    renderDeviceLocksPanel();
+  }
 }
 
 function applyClubSettingsUI() {
@@ -223,16 +228,19 @@ function restoreDatabaseJSON(event) {
 }
 
 function resetToDefaultData() {
-  if (confirm("⚠️ PERINGATAN: Apakah Anda yakin ingin mereset seluruh data kembali ke contoh bawaan awal? Semua perubahan data Anda akan dihapus.")) {
-    localStorage.removeItem(APP_STORAGE_KEY);
-    appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
-    saveState();
-    renderSettings();
-    renderDashboard();
-    renderStudents();
-    renderPayments();
-    renderAttendance();
-    renderReports();
-    showToast("Data telah direset ke contoh bawaan.", "info");
+  const confirmation = prompt("⚠️ PERINGATAN: Ini akan menimpa seluruh data murid, pembayaran, & absensi (termasuk di Cloud Firebase) dengan contoh bawaan awal.\n\nKetik RESET untuk melanjutkan:");
+  if (confirmation !== "RESET") {
+    if (confirmation !== null) showToast("Reset dibatalkan.", "info");
+    return;
   }
+  localStorage.removeItem(APP_STORAGE_KEY);
+  appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+  saveState();
+  renderSettings();
+  renderDashboard();
+  renderStudents();
+  renderPayments();
+  renderAttendance();
+  renderReports();
+  showToast("Data telah direset ke contoh bawaan.", "info");
 }
