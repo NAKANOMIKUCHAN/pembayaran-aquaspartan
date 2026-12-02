@@ -3,11 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light only" />
+  <meta name="supported-color-schemes" content="light" />
   <meta name="theme-color" content="#06152d" />
+  <meta property="og:title" content="Aqua Spartan Swimming Club — Sistem Manajemen & Pembayaran SPP" />
+  <meta property="og:description" content="Sistem Manajemen Atlet, Presensi Latihan & Pembayaran SPP Renang" />
+  <meta property="og:image" content="https://nakanomikuchan.github.io/pembayaran-aquaspartan/assets/logo.png" />
   <title>Aqua Spartan Swimming Club — Sistem Manajemen & Pembayaran SPP</title>
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css" />
+  <link rel="stylesheet" href="css/app.css?v=3" />
 </head>
 <body>
 
@@ -18,7 +23,7 @@
     <div class="header-container">
       <div class="brand-wrapper" onclick="switchTab('dashboard')">
         <div class="brand-logo-frame">
-          <img src="assets/logo.png" alt="Logo" class="brand-logo-img dynamic-club-logo" />
+          <img src="assets/logo.png" alt="Logo" class="brand-logo-img dynamic-club-logo" onerror="if(window.DEFAULT_CLUB_LOGO&&this.src!==window.DEFAULT_CLUB_LOGO)this.src=window.DEFAULT_CLUB_LOGO;" />
         </div>
         <div class="brand-info">
           <h1>
@@ -905,15 +910,16 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/qrcode.js"></script>
-  <script src="js/app.js"></script>
-  <script src="js/students.js"></script>
-  <script src="js/payments.js"></script>
-  <script src="js/attendance.js"></script>
-  <script src="js/reports.js"></script>
-  <script src="js/receipt-card.js"></script>
-  <script src="js/whatsapp.js"></script>
-  <script src="js/settings.js"></script>
+  <script src="js/qrcode.js?v=3"></script>
+  <script src="js/logo-data.js?v=3"></script>
+  <script src="js/app.js?v=3"></script>
+  <script src="js/students.js?v=3"></script>
+  <script src="js/payments.js?v=3"></script>
+  <script src="js/attendance.js?v=3"></script>
+  <script src="js/reports.js?v=3"></script>
+  <script src="js/receipt-card.js?v=3"></script>
+  <script src="js/whatsapp.js?v=3"></script>
+  <script src="js/settings.js?v=3"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

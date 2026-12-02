@@ -221,7 +221,11 @@ function downloadReceiptPNG() {
     showToast("Kuitansi resmi berhasil diunduh (HD PNG)!", "success");
   };
 
-  logoImg.src = settings.logo || 'assets/logo.png';
+  logoImg.onerror = () => {
+    const fallback = getClubLogoSrc();
+    if (logoImg.src !== fallback) logoImg.src = fallback;
+  };
+  logoImg.src = getClubLogoSrc(settings.logo);
 }
 
 // OPEN MEMBER CARD MODAL
@@ -392,5 +396,9 @@ function downloadMemberCardPNG() {
     showToast("Kartu Anggota Digital berhasil diunduh (HD PNG)!", "success");
   };
 
-  logoImg.src = settings.logo || 'assets/logo.png';
+  logoImg.onerror = () => {
+    const fallback = getClubLogoSrc();
+    if (logoImg.src !== fallback) logoImg.src = fallback;
+  };
+  logoImg.src = getClubLogoSrc(settings.logo);
 }

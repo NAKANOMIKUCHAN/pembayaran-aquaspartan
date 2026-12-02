@@ -1,10 +1,11 @@
-const CACHE_NAME = 'aqua-spartan-cache-v2';
+const CACHE_NAME = 'aqua-spartan-cache-v3';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './css/app.css',
   './assets/logo.png',
   './js/qrcode.js',
+  './js/logo-data.js',
   './js/app.js',
   './js/students.js',
   './js/payments.js',
@@ -36,9 +37,16 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request).then((response) => {
-      return response || fetch(event.request).catch(() => response);
-    })
+    fetch(event.request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const copy = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return networkResponse;
+      })
+      .catch(() => caches.match(event.request))
   );
 });

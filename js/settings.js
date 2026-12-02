@@ -22,7 +22,14 @@ function renderSettings() {
 
   // Logo Preview
   const logoPreview = document.getElementById('settings-logo-preview');
-  if (logoPreview) logoPreview.src = s.logo || 'assets/logo.png';
+  const resolvedLogo = getClubLogoSrc(s.logo);
+  if (logoPreview) {
+    logoPreview.onerror = () => {
+      const fallback = getClubLogoSrc();
+      if (logoPreview.src !== fallback) logoPreview.src = fallback;
+    };
+    logoPreview.src = resolvedLogo;
+  }
 
   // Render packages list
   renderPackagesSettingList();
@@ -33,8 +40,15 @@ function applyClubSettingsUI() {
   const nameEls = document.querySelectorAll('.dynamic-club-name');
   nameEls.forEach(el => el.textContent = s.clubName);
 
+  const resolvedLogo = getClubLogoSrc(s.logo);
   const logoEls = document.querySelectorAll('.dynamic-club-logo');
-  logoEls.forEach(img => img.src = s.logo || 'assets/logo.png');
+  logoEls.forEach(img => {
+    img.onerror = () => {
+      const fallback = getClubLogoSrc();
+      if (img.src !== fallback) img.src = fallback;
+    };
+    img.src = resolvedLogo;
+  });
 
   // Update Package Selects in forms
   updatePackageSelectOptions();
@@ -155,11 +169,12 @@ function handleCustomLogoUpload(event) {
 
 function resetOfficialLogo() {
   if (confirm("Kembalikan logo ke Logo Resmi Aqua Spartan?")) {
-    appState.settings.logo = "assets/logo.png";
+    const defaultLogo = getClubLogoSrc();
+    appState.settings.logo = defaultLogo;
     saveState();
     applyClubSettingsUI();
     const preview = document.getElementById('settings-logo-preview');
-    if (preview) preview.src = "assets/logo.png";
+    if (preview) preview.src = defaultLogo;
     showToast("Logo berhasil direset ke Logo Resmi!", "info");
   }
 }

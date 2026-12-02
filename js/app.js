@@ -6,6 +6,13 @@
 // Global App State
 const APP_STORAGE_KEY = 'AQUA_SPARTAN_DB_v3';
 
+function getClubLogoSrc(customLogo) {
+  if (customLogo && typeof customLogo === 'string' && customLogo.trim() !== '') {
+    return customLogo;
+  }
+  return (typeof window !== 'undefined' && window.DEFAULT_CLUB_LOGO) ? window.DEFAULT_CLUB_LOGO : 'assets/logo.png';
+}
+
 function getCurrentYearMonth() {
   const d = new Date();
   const yr = d.getFullYear();
@@ -24,7 +31,7 @@ const DEFAULT_STATE = {
     bankMandiri: "123-00-9876543-2 a.n Aqua Spartan Club",
     bankBRI: "0012-01-002345-50-1 a.n Aqua Spartan Club",
     qrisInfo: "Tersedia QRIS Kasir di Meja Pendaftaran",
-    logo: "assets/logo.png"
+    logo: getClubLogoSrc()
   },
   packages: [
     { name: "Pemula", fee: 300000 },
@@ -48,6 +55,8 @@ function initStorage() {
     if (raw) {
       const parsed = JSON.parse(raw);
       appState = Object.assign({}, DEFAULT_STATE, parsed);
+      appState.settings = Object.assign({}, DEFAULT_STATE.settings, parsed.settings || {});
+      appState.settings.logo = getClubLogoSrc(appState.settings.logo);
     } else {
       saveState();
     }
