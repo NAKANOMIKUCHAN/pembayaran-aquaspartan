@@ -13,10 +13,13 @@ function renderAttendance() {
   if (dateInput && !dateInput.value) {
     dateInput.value = currentAttendanceDate;
   }
-  if (dateInput) currentAttendanceDate = dateInput.value;
+  if (dateInput && dateInput.value) currentAttendanceDate = dateInput.value;
 
   const sessionSelect = document.getElementById('att-session-select');
-  if (sessionSelect) currentAttendanceSession = sessionSelect.value;
+  if (sessionSelect && !sessionSelect.value) {
+    sessionSelect.value = currentAttendanceSession;
+  }
+  if (sessionSelect && sessionSelect.value) currentAttendanceSession = sessionSelect.value;
 
   // Find or create session record
   const activeCoach = (typeof getActiveCoachName === "function" && getActiveCoachName()) || appState.settings.adminName || "Coach";
@@ -33,23 +36,17 @@ function renderAttendance() {
   const activeStudents = appState.students.filter(s => s.status === 'Aktif');
 
   // Summary counts
-  let hadirCount = 0, izinCount = 0, sakitCount = 0, alpaCount = 0;
+  let hadirCount = 0, tidakHadirCount = 0;
   activeStudents.forEach(s => {
-    const status = sessionRecord.records[s.id];
+    const status = normalizeAttendanceStatusLabel(sessionRecord.records[s.id]);
     if (status === 'Hadir') hadirCount++;
-    else if (status === 'Izin') izinCount++;
-    else if (status === 'Sakit') sakitCount++;
-    else if (status === 'Alpa') alpaCount++;
+    else if (status === 'Tidak Hadir') tidakHadirCount++;
   });
 
   const hEl = document.getElementById('att-stat-hadir');
   if (hEl) hEl.textContent = hadirCount;
-  const iEl = document.getElementById('att-stat-izin');
-  if (iEl) iEl.textContent = izinCount;
-  const sEl = document.getElementById('att-stat-sakit');
-  if (sEl) sEl.textContent = sakitCount;
-  const aEl = document.getElementById('att-stat-alpa');
-  if (aEl) aEl.textContent = alpaCount;
+  const thEl = document.getElementById('att-stat-tidak-hadir');
+  if (thEl) thEl.textContent = tidakHadirCount;
 
   if (activeStudents.length === 0) {
     container.innerHTML = `
@@ -61,7 +58,7 @@ function renderAttendance() {
   }
 
   container.innerHTML = activeStudents.map(s => {
-    const currentStatus = sessionRecord.records[s.id] || 'Belum Diabsen';
+    const currentStatus = normalizeAttendanceStatusLabel(sessionRecord.records[s.id]);
     return `
       <div class="attendance-card">
         <div>
@@ -82,14 +79,8 @@ function renderAttendance() {
             <button class="att-btn ${currentStatus === 'Hadir' ? 'active-hadir' : ''}" onclick="setAttendanceStatus('${s.id}', 'Hadir')">
               ✓ Hadir
             </button>
-            <button class="att-btn ${currentStatus === 'Izin' ? 'active-izin' : ''}" onclick="setAttendanceStatus('${s.id}', 'Izin')">
-              📝 Izin
-            </button>
-            <button class="att-btn ${currentStatus === 'Sakit' ? 'active-sakit' : ''}" onclick="setAttendanceStatus('${s.id}', 'Sakit')">
-              💊 Sakit
-            </button>
-            <button class="att-btn ${currentStatus === 'Alpa' ? 'active-alpa' : ''}" onclick="setAttendanceStatus('${s.id}', 'Alpa')">
-              ✕ Alpa
+            <button class="att-btn ${currentStatus === 'Tidak Hadir' ? 'active-tidak-hadir' : ''}" onclick="setAttendanceStatus('${s.id}', 'Tidak Hadir')">
+              ✕ Tidak Hadir
             </button>
           </div>
         </div>
@@ -98,12 +89,18 @@ function renderAttendance() {
   }).join('');
 }
 
+function normalizeAttendanceStatusLabel(status) {
+  if (status === 'Hadir') return 'Hadir';
+  if (status === 'Tidak Hadir' || status === 'Izin' || status === 'Sakit' || status === 'Alpa') {
+    return 'Tidak Hadir';
+  }
+  return 'Belum Diabsen';
+}
+
 function getStatusColor(status) {
-  switch (status) {
+  switch (normalizeAttendanceStatusLabel(status)) {
     case 'Hadir': return '#059669';
-    case 'Izin': return '#d97706';
-    case 'Sakit': return '#0284c7';
-    case 'Alpa': return '#dc2626';
+    case 'Tidak Hadir': return '#dc2626';
     default: return '#64748b';
   }
 }

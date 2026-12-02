@@ -827,13 +827,13 @@ body {
 
 .attendance-status-btns {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 
 .att-btn {
   flex: 1;
-  padding: 7px 4px;
-  font-size: 0.78rem;
+  padding: 9px 10px;
+  font-size: 0.8rem;
   font-weight: 700;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-color);
@@ -849,17 +849,7 @@ body {
   color: #ffffff;
   border-color: var(--emerald-600);
 }
-.att-btn.active-izin {
-  background: var(--amber-500);
-  color: #ffffff;
-  border-color: var(--amber-500);
-}
-.att-btn.active-sakit {
-  background: #0284c7;
-  color: #ffffff;
-  border-color: #0284c7;
-}
-.att-btn.active-alpa {
+.att-btn.active-tidak-hadir {
   background: var(--red-600);
   color: #ffffff;
   border-color: var(--red-600);
