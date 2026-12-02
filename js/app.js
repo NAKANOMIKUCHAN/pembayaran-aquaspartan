@@ -58,17 +58,22 @@ function initStorage() {
       appState.settings = Object.assign({}, DEFAULT_STATE.settings, parsed.settings || {});
       appState.settings.logo = getClubLogoSrc(appState.settings.logo);
     } else {
-      saveState();
+      saveState({ skipCloud: true });
     }
   } catch (e) {
     console.warn("Storage load error:", e);
   }
 }
 
-function saveState() {
+function saveState(options) {
+  const opts = options || {};
   try {
     localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(appState));
-    updateStorageStatusIndicator(true);
+    if (!opts.skipCloud && typeof pushStateToCloud === 'function') {
+      pushStateToCloud(appState);
+    } else {
+      updateStorageStatusIndicator(true);
+    }
   } catch (e) {
     console.error("Storage save error:", e);
     updateStorageStatusIndicator(false);
@@ -77,7 +82,7 @@ function saveState() {
 
 function updateStorageStatusIndicator(saved) {
   const el = document.getElementById('save-status-text');
-  if (el) {
+  if (el && typeof cloudReady !== 'undefined' && !cloudReady) {
     el.textContent = saved ? "Tersimpan Otomatis" : "Penyimpanan Offline";
   }
 }
@@ -201,7 +206,7 @@ function changePeriod(direction) {
   if (mo < 1) { mo = 12; yr--; }
 
   appState.activeMonth = `${yr}-${String(mo).padStart(2, '0')}`;
-  saveState();
+  saveState({ skipCloud: true });
   updatePeriodUI();
   renderDashboard();
   renderPayments();
@@ -211,7 +216,7 @@ function changePeriod(direction) {
 function setPeriodMonth(val) {
   if (!val) return;
   appState.activeMonth = val;
-  saveState();
+  saveState({ skipCloud: true });
   updatePeriodUI();
   renderDashboard();
   renderPayments();
@@ -236,6 +241,9 @@ window.addEventListener('DOMContentLoaded', () => {
   renderPayments();
   renderAttendance();
   renderReports();
+  if (typeof initFirebaseRealtimeSync === 'function') {
+    initFirebaseRealtimeSync();
+  }
 
   // Close modals when clicking backdrop
   document.querySelectorAll('.modal-backdrop').forEach(modal => {

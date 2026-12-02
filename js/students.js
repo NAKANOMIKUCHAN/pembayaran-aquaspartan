@@ -115,8 +115,12 @@ function openAddStudentModal() {
   document.getElementById('student-modal-title').innerHTML = '🏊 Tambah Murid / Atlet Baru';
   document.getElementById('student-edit-id').value = '';
 
-  // Generate next Student ID
-  const nextNumber = appState.students.length + 1;
+  // Generate next Student ID safely across synced devices
+  const maxNum = appState.students.reduce((max, s) => {
+    const m = /^AS-(\d+)$/i.exec(String(s.id || '').trim());
+    return m ? Math.max(max, parseInt(m[1], 10)) : max;
+  }, 0);
+  const nextNumber = Math.max(appState.students.length, maxNum) + 1;
   document.getElementById('input-student-id').value = `AS-${String(nextNumber).padStart(3, '0')}`;
 
   // Default fee based on first package

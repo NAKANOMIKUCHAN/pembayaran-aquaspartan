@@ -107,10 +107,15 @@ function openNewPaymentModal() {
     `;
   }
 
-  // Generate next Invoice ID
+  // Generate next Invoice ID safely across synced devices
   const d = new Date();
   const year = d.getFullYear();
-  const nextNum = appState.payments.length + 1;
+  const invRe = new RegExp(`^INV-${year}-(\\d+)$`, 'i');
+  const maxNum = appState.payments.reduce((max, p) => {
+    const m = invRe.exec(String(p.id || '').trim());
+    return m ? Math.max(max, parseInt(m[1], 10)) : max;
+  }, 0);
+  const nextNum = Math.max(appState.payments.length, maxNum) + 1;
   document.getElementById('input-payment-id').value = `INV-${year}-${String(nextNum).padStart(3, '0')}`;
   document.getElementById('input-payment-date').value = d.toISOString().slice(0, 10);
   document.getElementById('input-payment-month').value = appState.activeMonth;
