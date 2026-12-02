@@ -102,6 +102,7 @@ function applyCloudSnapshot(data) {
 
     try {
       localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(appState));
+      localStorage.setItem('AQUA_SPARTAN_CLOUD_JOINED', '1');
     } catch (e) {
       console.warn('Local cache save error:', e);
     }
@@ -132,6 +133,7 @@ function pushStateToCloud(stateOverride) {
 
   cloudDbRef.set(payload)
     .then(() => {
+      try { localStorage.setItem('AQUA_SPARTAN_CLOUD_JOINED', '1'); } catch (e) {}
       updateCloudStatusUI('Real-Time Aktif', 'ok');
     })
     .catch((err) => {
@@ -181,33 +183,33 @@ function initFirebaseRealtimeSync() {
 
       if (!cloudHasInitialSnapshot) {
         cloudHasInitialSnapshot = true;
+        const alreadyJoinedCloud = (() => {
+          try { return localStorage.getItem('AQUA_SPARTAN_CLOUD_JOINED') === '1'; } catch (e) { return false; }
+        })();
         const hasLocalData =
           (appState.students && appState.students.length > 0) ||
           (appState.payments && appState.payments.length > 0) ||
           (appState.attendance && appState.attendance.length > 0);
 
         if (!val) {
-          // Cloud kosong: unggah data lokal bila perangkat ini sudah punya data (misal dari HP client)
-          if (hasLocalData) {
+          // Cloud belum pernah dibuat: unggah data lokal bila perangkat ini belum pernah join cloud
+          if (!alreadyJoinedCloud && hasLocalData) {
             pushStateToCloud(appState);
           } else {
+            if (alreadyJoinedCloud) {
+              applyCloudSnapshot({ settings: DEFAULT_STATE.settings, packages: DEFAULT_STATE.packages, students: [], payments: [], attendance: [] });
+            }
             updateCloudStatusUI('Real-Time Aktif', 'ok');
           }
           return;
         }
 
-        const cloudStudents = normalizeArray(val.students);
-        const cloudPayments = normalizeArray(val.payments);
-        const cloudAttendance = normalizeArray(val.attendance);
-        const cloudEmpty = cloudStudents.length === 0 && cloudPayments.length === 0 && cloudAttendance.length === 0;
-
-        if (cloudEmpty && hasLocalData) {
-          pushStateToCloud(appState);
-          return;
-        }
+        // Jika cloud sudah pernah dipakai (punya updatedAt/writeSeq), jangan timpa dengan cache lokal lama
+        try { localStorage.setItem('AQUA_SPARTAN_CLOUD_JOINED', '1'); } catch (e) {}
       }
 
       if (!val) {
+        applyCloudSnapshot({ settings: DEFAULT_STATE.settings, packages: DEFAULT_STATE.packages, students: [], payments: [], attendance: [] });
         updateCloudStatusUI('Real-Time Aktif', 'ok');
         return;
       }
