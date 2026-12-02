@@ -18,6 +18,7 @@ const FIREBASE_ROOT_PATH = "aquaSpartanDB";
 const ADMIN_DB_PATH = `${FIREBASE_ROOT_PATH}/adminDatabase`;
 const ADMIN_DEVICES_PATH = `${ADMIN_DB_PATH}/adminDevices`;
 const COACH_LOGINS_PATH = `${ADMIN_DB_PATH}/coachLogins`;
+const COACH_CONTACTS_PATH = `${ADMIN_DB_PATH}/coachContacts`;
 const COACH_NOTIFICATIONS_PATH = `${ADMIN_DB_PATH}/coachNotifications`;
 const DEVICE_ID_KEY = "AQUA_SPARTAN_DEVICE_ID";
 const CLIENT_ID_KEY = "AQUA_SPARTAN_CLIENT_ID";
@@ -25,6 +26,7 @@ const SESSION_KEY = "AQUA_SPARTAN_SESSION_v2";
 const PENDING_SYNC_KEY = "AQUA_SPARTAN_PENDING_SYNC";
 const PENDING_ATTENDANCE_SYNC_KEY = "AQUA_SPARTAN_PENDING_ATT_SYNC";
 const PENDING_COACH_LOGIN_KEY = "AQUA_SPARTAN_PENDING_COACH_LOGIN_v1";
+const COACH_PROFILE_KEY = "AQUA_SPARTAN_COACH_PROFILE_v1";
 
 const AUTHORIZED_ACCOUNTS = [
   {
@@ -255,7 +257,7 @@ function saveAdminSession(acc) {
   return session;
 }
 
-function saveCoachSession(coachName, logId = "", loginDate = "") {
+function saveCoachSession(coachName, logId = "", loginDate = "", coachPhone = "") {
   const cleanName = String(coachName || "").trim() || "Pelatih Kolam";
   const now = Date.now();
   const fallbackDate = typeof getLocalDateStr === "function" ? getLocalDateStr(now) : new Date(now).toISOString().slice(0, 10);
@@ -265,6 +267,7 @@ function saveCoachSession(coachName, logId = "", loginDate = "") {
     accountId: "pelatih",
     username: "pelatih",
     displayName: cleanName,
+    coachPhone: String(coachPhone || "").trim(),
     role: "Pelatih",
     deviceId: devId,
     deviceLabel: getDeviceLabel(),
@@ -498,22 +501,33 @@ function handleCoachLoginSubmit(event) {
   showLoginError("");
 
   const coachInput = document.getElementById("login-coach-name");
+  const phoneInput = document.getElementById("login-coach-phone");
   const coachName = coachInput ? coachInput.value.trim() : "";
+  const coachPhone = phoneInput ? phoneInput.value.trim() : "";
+
   if (!coachName) {
     showLoginError("Harap masukkan Nama Pelatih / Coach terlebih dahulu agar tercatat di monitor Admin.");
     if (coachInput) coachInput.focus();
     return;
   }
 
-  if (typeof requestCoachNotificationPermission === "function") {
-    requestCoachNotificationPermission(true);
+  const phoneDigits = coachPhone.replace(/[^0-9]/g, "");
+  if (phoneDigits.length < 8) {
+    showLoginError("Harap masukkan Nomor WhatsApp Pelatih yang valid agar Admin bisa mengirim pengingat via WA.");
+    if (phoneInput) phoneInput.focus();
+    return;
   }
 
-  const logEntry = (typeof createCoachLoginRecord === "function") ? createCoachLoginRecord(coachName) : null;
+  try {
+    localStorage.setItem(COACH_PROFILE_KEY, JSON.stringify({ coachName, coachPhone }));
+  } catch (e) {}
+
+  const logEntry = (typeof createCoachLoginRecord === "function") ? createCoachLoginRecord(coachName, coachPhone) : null;
   const session = saveCoachSession(
     coachName,
     logEntry ? logEntry.id : "",
-    logEntry ? logEntry.loginDate : ""
+    logEntry ? logEntry.loginDate : "",
+    coachPhone
   );
 
   if (logEntry && typeof savePendingCoachLoginLog === "function") {
@@ -575,7 +589,6 @@ function unlockAppShell(session) {
     if (typeof initCoachLocalCache === "function") initCoachLocalCache();
     if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
     if (typeof renderAttendance === "function") renderAttendance();
-    if (typeof updateCoachNotificationBadgeUI === "function") updateCoachNotificationBadgeUI();
     if (typeof switchTab === "function") switchTab("attendance");
   }
 
@@ -595,6 +608,7 @@ function forceLogout(reason) {
     firebaseDb.ref(FIREBASE_ROOT_PATH).off();
     firebaseDb.ref(ADMIN_DEVICES_PATH).off();
     firebaseDb.ref(COACH_LOGINS_PATH).off();
+    firebaseDb.ref(COACH_CONTACTS_PATH).off();
     firebaseDb.ref(COACH_NOTIFICATIONS_PATH).off();
   }
 
@@ -759,9 +773,6 @@ async function startFirebaseRealtimeSync() {
       }
       if (session.coachLoginDate && session.coachLogId) {
         db.ref(`${COACH_LOGINS_PATH}/${session.coachLoginDate}/${session.coachLogId}/lastSeenAt`).set(Date.now()).catch(() => {});
-      }
-      if (typeof attachCoachNotificationListener === "function") {
-        attachCoachNotificationListener(db, session);
       }
     }
 
@@ -969,6 +980,18 @@ function bootstrapAuthAndApp() {
   if (deviceLabelEl) {
     deviceLabelEl.textContent = `Perangkat Anda: ${getDeviceLabel()}`;
   }
+
+  // Prefill coach's own remembered name & WA number on their device for convenience (Admin input stays blank)
+  try {
+    const savedCoachRaw = localStorage.getItem(COACH_PROFILE_KEY);
+    if (savedCoachRaw) {
+      const savedCoach = JSON.parse(savedCoachRaw);
+      const nameInput = document.getElementById("login-coach-name");
+      const phoneInput = document.getElementById("login-coach-phone");
+      if (nameInput && !nameInput.value && savedCoach.coachName) nameInput.value = savedCoach.coachName;
+      if (phoneInput && !phoneInput.value && savedCoach.coachPhone) phoneInput.value = savedCoach.coachPhone;
+    }
+  } catch (e) {}
 
   const params = new URLSearchParams(window.location.search || "");
   const requestedMode = (params.get("mode") || params.get("role") || "").toLowerCase();

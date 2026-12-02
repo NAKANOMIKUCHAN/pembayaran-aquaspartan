@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=9" />
+  <link rel="stylesheet" href="css/app.css?v=10" />
 </head>
 <body class="auth-locked">
 
@@ -70,11 +70,15 @@
         <form onsubmit="handleCoachLoginSubmit(event)" class="auth-form">
           <div class="auth-coach-info">
             <strong>🏊 Mode Khusus Pelatih Kolam</strong>
-            <p>Langsung masuk ke halaman <strong>Absensi Latihan</strong>. Tanggal, jam masuk, perangkat, dan lokasi otomatis tercatat ke database Admin.</p>
+            <p>Langsung masuk ke halaman <strong>Absensi Latihan</strong>. Nama, No. WhatsApp, tanggal, jam masuk, perangkat, &amp; lokasi tercatat untuk Admin.</p>
           </div>
           <div class="form-group">
             <label class="form-label" for="login-coach-name">Nama Pelatih / Coach *</label>
             <input type="text" id="login-coach-name" class="input-control" placeholder="Contoh: Coach Rian" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="login-coach-phone">Nomor WhatsApp Pelatih *</label>
+            <input type="tel" id="login-coach-phone" class="input-control" placeholder="Contoh: 081234567890" required />
           </div>
           <button type="submit" class="btn btn-success btn-lg" style="width:100%;">
             🏊 Masuk ke Absensi Latihan
@@ -471,14 +475,6 @@
           </div>
         </div>
 
-        <!-- Coach Notification Permission Banner (Pelatih Only) -->
-        <div id="coach-notif-perm-bar" class="coach-notif-perm-bar pelatih-only">
-          <div id="coach-notif-perm-status">🔔 Notifikasi pengingat dari Admin aktif selama halaman terbuka.</div>
-          <button type="button" id="coach-notif-perm-btn" class="btn btn-sm btn-success" style="display:none;" onclick="requestCoachNotificationPermission(true)">
-            🔔 Aktifkan Notifikasi HP
-          </button>
-        </div>
-
         <!-- Attendance Toolbar Controls -->
         <div class="period-bar" style="margin-bottom:16px;">
           <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
@@ -579,38 +575,48 @@
         </div>
       </div>
 
-      <!-- Send Reminder Notification Card -->
+      <!-- Send Reminder Notification via WhatsApp Card -->
       <div class="card">
         <div class="card-header">
           <div class="card-title-group">
-            <h2>🔔 Kirim Notifikasi Pengingat Absen ke Perangkat Pelatih</h2>
-            <p>Kirim pengingat instan ke perangkat pelatih yang sudah login agar tidak lupa mengisi Absensi Latihan.</p>
+            <h2>🔔 Kirim Peringatan Belum Absen via WhatsApp (+ Link Absensi)</h2>
+            <p>Cukup tekan ringbell pada tabel di atas atau pilih pelatih di bawah — pesan WA otomatis menyertakan peringatan belum absen &amp; link web langsung ke halaman Pelatih.</p>
           </div>
         </div>
 
-        <form id="coach-notif-form" onsubmit="sendReminderFromMonitorForm(event)" class="form-grid" style="align-items:end;margin-bottom:16px;">
+        <form id="coach-notif-form" onsubmit="sendCustomCoachWhatsAppFromForm(event)" class="form-grid" style="align-items:end;margin-bottom:16px;">
           <div class="form-group">
-            <label class="form-label" for="coach-notif-target">Tujuan Perangkat Pelatih</label>
-            <select id="coach-notif-target" class="select-control">
-              <option value="all">Semua Perangkat Pelatih yang Login</option>
+            <label class="form-label" for="coach-wa-target">Pilih Pelatih</label>
+            <select id="coach-wa-target" class="select-control" onchange="onCoachWaTargetChange()">
+              <option value="manual">+ Masukkan Nomor WA Manual...</option>
             </select>
           </div>
+          <div id="coach-wa-manual-fields" style="display:contents;">
+            <div class="form-group">
+              <label class="form-label" for="coach-wa-manual-name">Nama Pelatih</label>
+              <input type="text" id="coach-wa-manual-name" class="input-control" placeholder="Contoh: Coach Rian" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="coach-wa-manual-phone">Nomor WA Pelatih</label>
+              <input type="tel" id="coach-wa-manual-phone" class="input-control" placeholder="Contoh: 081234567890" />
+            </div>
+          </div>
           <div class="form-group col-span-2">
-            <label class="form-label" for="coach-notif-message">Pesan Pengingat</label>
-            <input type="text" id="coach-notif-message" class="input-control" value="Jangan lupa isi Absensi Latihan hari ini ya, Coach!" required />
+            <label class="form-label" for="coach-wa-custom-msg">Catatan Tambahan (Opsional — kosongkan untuk pesan peringatan otomatis)</label>
+            <input type="text" id="coach-wa-custom-msg" class="input-control" placeholder="Contoh: Jangan lupa isi absen sesi sore jam 16.00 ya Coach!" />
           </div>
           <div class="form-group">
-            <button type="submit" class="btn btn-primary" style="width:100%;">
-              🔔 Kirim Notifikasi Sekarang
+            <button type="submit" class="btn btn-whatsapp" style="width:100%;">
+              🔔 Kirim Peringatan WA (+ Link)
             </button>
           </div>
         </form>
 
         <div class="auth-hint-box" style="margin-bottom:14px;">
-          ℹ️ Notifikasi muncul secara <strong>real-time</strong> berupa popup layar + bunyi/getar + notifikasi browser/HP pada perangkat pelatih yang sedang login/membuka aplikasi.
+          🔗 Link otomatis yang dikirim ke WA Pelatih: <strong id="coach-wa-link-preview" style="word-break:break-all;">https://nakanomikuchan.github.io/pembayaran-aquaspartan/?mode=pelatih</strong>
         </div>
 
-        <div style="font-size:0.84rem;font-weight:700;color:var(--navy-900);margin-bottom:8px;">Riwayat Pengingat Terkirim:</div>
+        <div style="font-size:0.84rem;font-weight:700;color:var(--navy-900);margin-bottom:8px;">Riwayat Pengingat WhatsApp Terkirim:</div>
         <div id="coach-notif-history-list" style="display:flex;flex-direction:column;gap:8px;">
           <!-- Rendered via JS -->
         </div>
@@ -1146,49 +1152,24 @@
     </div>
   </div>
 
-  <!-- ========================================================================
-       MODAL 5: NOTIFIKASI PENGINGAT ABSEN PELATIH (REAL-TIME DARI ADMIN)
-       ======================================================================== -->
-  <div id="coach-reminder-modal" class="modal-backdrop">
-    <div class="modal-box" style="max-width:460px;">
-      <div class="modal-header" style="background:linear-gradient(135deg,#0284c7,#06152d);color:#fff;">
-        <h3 style="color:#fff;">🔔 Pengingat Absensi Latihan</h3>
-        <button class="modal-close-btn" style="color:#fff;" onclick="acknowledgeCoachNotification()">✕</button>
-      </div>
-      <div class="modal-body" style="padding:22px;">
-        <div style="font-size:0.78rem;color:var(--slate-500);margin-bottom:8px;" id="coach-reminder-modal-meta">
-          Dikirim oleh Admin
-        </div>
-        <div id="coach-reminder-modal-msg" style="font-size:1.05rem;font-weight:700;color:var(--navy-950);line-height:1.5;background:#f0f9ff;padding:14px 16px;border-radius:10px;border:1px solid #bae6fd;">
-          Jangan lupa isi Absensi Latihan hari ini ya, Coach!
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-success" style="width:100%;" onclick="acknowledgeCoachNotification()">
-          ✓ Mengerti &amp; Isi Absensi Sekarang
-        </button>
-      </div>
-    </div>
-  </div>
-
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container"></div>
 
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=9"></script>
-  <script src="js/signature-data.js?v=9"></script>
-  <script src="js/firebase-auth.js?v=9"></script>
-  <script src="js/coach-monitor.js?v=9"></script>
-  <script src="js/app.js?v=9"></script>
-  <script src="js/students.js?v=9"></script>
-  <script src="js/payments.js?v=9"></script>
-  <script src="js/attendance.js?v=9"></script>
-  <script src="js/reports.js?v=9"></script>
-  <script src="js/receipt-card.js?v=9"></script>
-  <script src="js/whatsapp.js?v=9"></script>
-  <script src="js/settings.js?v=9"></script>
+  <script src="js/logo-data.js?v=10"></script>
+  <script src="js/signature-data.js?v=10"></script>
+  <script src="js/firebase-auth.js?v=10"></script>
+  <script src="js/coach-monitor.js?v=10"></script>
+  <script src="js/app.js?v=10"></script>
+  <script src="js/students.js?v=10"></script>
+  <script src="js/payments.js?v=10"></script>
+  <script src="js/attendance.js?v=10"></script>
+  <script src="js/reports.js?v=10"></script>
+  <script src="js/receipt-card.js?v=10"></script>
+  <script src="js/whatsapp.js?v=10"></script>
+  <script src="js/settings.js?v=10"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
