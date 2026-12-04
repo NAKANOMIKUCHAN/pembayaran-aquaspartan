@@ -61,8 +61,11 @@ function renderAttendance() {
   container.innerHTML = activeStudents.map(s => {
     const currentStatus = normalizeAttendanceStatusLabel(sessionRecord.records[s.id]);
     const isMarked = currentStatus !== 'Belum Diabsen';
+    const cardStateClass = currentStatus === 'Hadir'
+      ? 'is-hadir'
+      : (currentStatus === 'Tidak Hadir' ? 'is-tidak-hadir' : 'is-unmarked');
     return `
-      <div class="attendance-card">
+      <div class="attendance-card ${cardStateClass}">
         <div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
             <span style="font-size:0.75rem;font-weight:700;color:#0284c7;">${s.id}</span>
@@ -73,15 +76,15 @@ function renderAttendance() {
         </div>
 
         <div style="margin-top:10px;">
-          <div style="font-size:0.75rem;color:var(--slate-600);margin-bottom:6px;display:flex;justify-content:space-between;">
+          <div style="font-size:0.75rem;color:var(--slate-600);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
             <span>Status Kehadiran:</span>
             <strong style="color:${getStatusColor(currentStatus)}">${currentStatus}</strong>
           </div>
           <div class="attendance-status-btns">
-            <button class="att-btn ${currentStatus === 'Hadir' ? 'active-hadir' : ''}" onclick="setAttendanceStatus('${s.id}', 'Hadir')">
+            <button type="button" class="att-btn att-btn-hadir ${currentStatus === 'Hadir' ? 'active-hadir' : ''}" onclick="setAttendanceStatus('${s.id}', 'Hadir')" aria-pressed="${currentStatus === 'Hadir'}">
               ✓ Hadir
             </button>
-            <button class="att-btn ${currentStatus === 'Tidak Hadir' ? 'active-tidak-hadir' : ''}" onclick="setAttendanceStatus('${s.id}', 'Tidak Hadir')">
+            <button type="button" class="att-btn att-btn-tidak-hadir ${currentStatus === 'Tidak Hadir' ? 'active-tidak-hadir' : ''}" onclick="setAttendanceStatus('${s.id}', 'Tidak Hadir')" aria-pressed="${currentStatus === 'Tidak Hadir'}">
               ✕ Tidak Hadir
             </button>
           </div>
