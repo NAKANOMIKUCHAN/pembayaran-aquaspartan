@@ -1798,6 +1798,53 @@ body.coach-checkin-pending .main-wrapper {
   color: #92400e;
 }
 
+.modal-backdrop--top {
+  z-index: 120;
+}
+
+.desktop-wa-guide-box {
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 0.85rem;
+}
+
+.desktop-wa-guide-file,
+.desktop-wa-guide-target {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.desktop-wa-guide-file strong {
+  color: #0284c7;
+  word-break: break-all;
+}
+
+.desktop-wa-guide-desc {
+  font-size: 0.86rem;
+  color: var(--slate-700);
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+
+.desktop-wa-guide-tip {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
 .badge-coach-mode {
   background: rgba(16, 185, 129, 0.22) !important;
   border-color: rgba(16, 185, 129, 0.5) !important;

@@ -1201,7 +1201,9 @@ async function sendPdfViaWhatsAppGateway(waPhone, caption, pdfBlob, fileName, ex
   if (provider === "fonnte" && typeof FormData !== "undefined") {
     const fd = new FormData();
     fd.append("target", waPhone);
-    fd.append("message", caption);
+    if (caption && String(caption).trim() !== "") {
+      fd.append("message", caption);
+    }
     fd.append("countryCode", "62");
     if (pdfBlob) fd.append("file", pdfBlob, fileName);
     fetchOpts = {

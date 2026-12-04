@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=17" />
+  <link rel="stylesheet" href="css/app.css?v=18" />
 </head>
 <body class="auth-locked">
 
@@ -1217,6 +1217,47 @@
   </div>
 
   <!-- ========================================================================
+       MODAL 3B: PANDUAN LAMPIRKAN PDF DI LAPTOP / DESKTOP (TANPA TULISAN WA)
+       ======================================================================== -->
+  <div id="receipt-desktop-wa-modal" class="modal-backdrop modal-backdrop--top">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>📄 Kuitansi PDF Siap Dikirim ke WhatsApp</h3>
+        <button class="modal-close-btn" onclick="closeModal('receipt-desktop-wa-modal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="desktop-wa-guide-box">
+          <div class="desktop-wa-guide-file">
+            <span>File PDF Terunduh:</span>
+            <strong id="desktop-wa-pdf-filename">-</strong>
+          </div>
+          <div class="desktop-wa-guide-target">
+            <span>Tujuan WhatsApp:</span>
+            <strong id="desktop-wa-target-label">-</strong>
+          </div>
+        </div>
+        <p class="desktop-wa-guide-desc">
+          Browser Laptop/Desktop (atau link non-HTTPS) tidak diizinkan oleh WhatsApp untuk menempelkan file PDF otomatis ke chat tanpa <strong>WA Gateway API</strong>.
+        </p>
+        <p class="desktop-wa-guide-desc">
+          Klik tombol di bawah untuk membuka chat WhatsApp <strong>kosong tanpa tulisan apa pun</strong>, lalu seret/lampirkan (ikon klip 📎 &gt; <em>Dokumen</em>) file PDF di folder <strong>Downloads</strong> ke chat tersebut.
+        </p>
+        <div id="desktop-wa-no-phone-note" class="receipt-wa-target no-phone" style="display:none;">
+          ⚠️ Nomor WhatsApp murid/wali belum diisi. Lengkapi nomor di menu <strong>Data Murid</strong> agar bisa langsung membuka chat WA tujuan.
+        </div>
+        <div class="desktop-wa-guide-tip">
+          💡 <strong>Agar 1-klik langsung mengirim PDF tanpa unduh:</strong> buka aplikasi ini lewat <strong>HP (link HTTPS)</strong> atau aktifkan <strong>WA Gateway API</strong> di menu <em>Pengaturan</em>.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeModal('receipt-desktop-wa-modal')">Tutup</button>
+        <button class="btn btn-outline" onclick="redownloadDesktopReceiptPdf()">📥 Unduh Ulang PDF</button>
+        <button id="desktop-wa-open-btn" class="btn btn-whatsapp" onclick="openDesktopWaEmptyChat()">📲 Buka Chat WA (Kosong, Tanpa Tulisan)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
        MODAL 4: DIGITAL MEMBER CARD (KARTU ANGGOTA)
        ======================================================================== -->
   <div id="card-modal" class="modal-backdrop">
@@ -1276,18 +1317,18 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=17"></script>
-  <script src="js/signature-data.js?v=17"></script>
-  <script src="js/firebase-auth.js?v=17"></script>
-  <script src="js/coach-monitor.js?v=17"></script>
-  <script src="js/app.js?v=17"></script>
-  <script src="js/students.js?v=17"></script>
-  <script src="js/payments.js?v=17"></script>
-  <script src="js/attendance.js?v=17"></script>
-  <script src="js/reports.js?v=17"></script>
-  <script src="js/receipt-card.js?v=17"></script>
-  <script src="js/whatsapp.js?v=17"></script>
-  <script src="js/settings.js?v=17"></script>
+  <script src="js/logo-data.js?v=18"></script>
+  <script src="js/signature-data.js?v=18"></script>
+  <script src="js/firebase-auth.js?v=18"></script>
+  <script src="js/coach-monitor.js?v=18"></script>
+  <script src="js/app.js?v=18"></script>
+  <script src="js/students.js?v=18"></script>
+  <script src="js/payments.js?v=18"></script>
+  <script src="js/attendance.js?v=18"></script>
+  <script src="js/reports.js?v=18"></script>
+  <script src="js/receipt-card.js?v=18"></script>
+  <script src="js/whatsapp.js?v=18"></script>
+  <script src="js/settings.js?v=18"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

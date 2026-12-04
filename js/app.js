@@ -14,15 +14,23 @@ const MONTH_NAMES_ID = [
 ];
 
 function getClubLogoSrc(customLogo) {
-  if (customLogo && typeof customLogo === 'string' && customLogo.trim() !== '') {
-    return customLogo;
+  const defaultRelLogo = 'assets/' + 'logo.png';
+  if (customLogo && typeof customLogo === 'string') {
+    const trimmed = customLogo.trim();
+    if (trimmed !== '' && !(trimmed === defaultRelLogo && typeof window !== 'undefined' && window.DEFAULT_CLUB_LOGO)) {
+      return trimmed;
+    }
   }
   return (typeof window !== 'undefined' && window.DEFAULT_CLUB_LOGO) ? window.DEFAULT_CLUB_LOGO : 'assets/logo.png';
 }
 
 function getReceiptSignatureSrc(customSignature) {
-  if (customSignature && typeof customSignature === 'string' && customSignature.trim() !== '') {
-    return customSignature;
+  const defaultRelSig = 'assets/' + 'signature.png';
+  if (customSignature && typeof customSignature === 'string') {
+    const trimmed = customSignature.trim();
+    if (trimmed !== '' && !(trimmed === defaultRelSig && typeof window !== 'undefined' && window.DEFAULT_RECEIPT_SIGNATURE)) {
+      return trimmed;
+    }
   }
   return (typeof window !== 'undefined' && window.DEFAULT_RECEIPT_SIGNATURE) ? window.DEFAULT_RECEIPT_SIGNATURE : 'assets/signature.png';
 }
@@ -393,7 +401,9 @@ function closeModal(modalId) {
   const modal = document.getElementById(modalId);
   if (modal) {
     modal.classList.remove('open');
-    document.body.style.overflow = '';
+    if (!document.querySelector('.modal-backdrop.open')) {
+      document.body.style.overflow = '';
+    }
   }
 }
 

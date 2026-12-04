@@ -113,7 +113,7 @@ function openReceiptModal(paymentId) {
   if (waTargetEl) {
     const cleanWa = (typeof formatPhoneForWA === 'function' && student) ? formatPhoneForWA(student.phone) : '';
     if (cleanWa) {
-      waTargetEl.textContent = `📱 Tujuan WA: ${student.parent || student.name} (${student.phone}) — Kuitansi dikirim sebagai dokumen PDF Resmi`;
+      waTargetEl.textContent = `📱 Tujuan WA: ${student.parent || student.name} (${student.phone}) — Kuitansi dikirim hanya sebagai dokumen PDF Resmi (tanpa tulisan)`;
       waTargetEl.className = 'receipt-wa-target has-phone';
     } else {
       waTargetEl.textContent = '⚠️ Nomor WA murid/wali belum diisi. Lengkapi nomor di Data Murid untuk mengirim Kuitansi PDF.';
@@ -412,6 +412,19 @@ function generateReceiptPdfBlob(paymentId) {
   });
 }
 
+let lastDesktopReceiptPdfInfo = null;
+
+function uint8ArrayToBase64(bytes) {
+  if (!bytes || !bytes.length || typeof btoa !== 'function') return '';
+  let bin = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    bin += String.fromCharCode.apply(null, slice);
+  }
+  return btoa(bin);
+}
+
 function triggerFileBlobDownload(blob, pdfBytes, fileName) {
   const link = document.createElement('a');
   link.download = fileName;
@@ -423,12 +436,77 @@ function triggerFileBlobDownload(blob, pdfBytes, fileName) {
       setTimeout(() => URL.revokeObjectURL(objUrl), 2500);
     }
   } else {
-    link.href = 'data:application/pdf;base64,' + (typeof btoa === 'function' && pdfBytes ? btoa(String.fromCharCode(...pdfBytes.slice(0, 64))) : '');
+    link.href = 'data:application/pdf;base64,' + uint8ArrayToBase64(pdfBytes);
     link.click();
   }
 }
 
-// SEND RECEIPT AS REAL PDF TO WHATSAPP (NO TEXT RECEIPT WALL)
+function openReceiptDesktopWaGuide(result, payload) {
+  const { blob, pdfBytes, fileName, payment: p, student } = result;
+  const cleanWaUrl = payload && payload.phone ? `https://wa.me/${payload.phone}` : '';
+  lastDesktopReceiptPdfInfo = {
+    blob,
+    pdfBytes,
+    fileName,
+    waUrl: cleanWaUrl,
+    phone: payload ? payload.phone : '',
+    rawPhone: payload ? payload.rawPhone : '',
+    studentName: student ? student.name : p.studentId,
+    parentName: student ? (student.parent || student.name) : p.studentId,
+    paymentId: p.id
+  };
+
+  const modal = document.getElementById('receipt-desktop-wa-modal');
+  if (!modal) {
+    if (cleanWaUrl) {
+      window.open(cleanWaUrl, '_blank');
+      showToast(`File PDF ${fileName} diunduh. Lampirkan PDF tersebut di chat WA (tanpa teks).`, "info");
+    } else {
+      showToast(`Kuitansi ${fileName} diunduh (PDF). Lengkapi No. WA murid untuk membuka chat WA.`, "info");
+    }
+    return;
+  }
+
+  const fileEl = document.getElementById('desktop-wa-pdf-filename');
+  const targetEl = document.getElementById('desktop-wa-target-label');
+  const openBtn = document.getElementById('desktop-wa-open-btn');
+  const noPhoneNote = document.getElementById('desktop-wa-no-phone-note');
+
+  if (fileEl) fileEl.textContent = fileName;
+  if (targetEl) {
+    targetEl.textContent = cleanWaUrl
+      ? `${lastDesktopReceiptPdfInfo.parentName} (${lastDesktopReceiptPdfInfo.rawPhone})`
+      : 'Nomor WA murid/wali belum diisi';
+  }
+  if (openBtn) {
+    openBtn.style.display = cleanWaUrl ? 'inline-flex' : 'none';
+  }
+  if (noPhoneNote) {
+    noPhoneNote.style.display = cleanWaUrl ? 'none' : 'block';
+  }
+
+  openModal('receipt-desktop-wa-modal');
+}
+
+function openDesktopWaEmptyChat() {
+  if (!lastDesktopReceiptPdfInfo || !lastDesktopReceiptPdfInfo.waUrl) {
+    showToast("Nomor WhatsApp murid belum diisi. Lengkapi di Data Murid terlebih dahulu.", "error");
+    return false;
+  }
+  window.open(lastDesktopReceiptPdfInfo.waUrl, '_blank');
+  showToast(`Chat WA (${lastDesktopReceiptPdfInfo.rawPhone}) dibuka kosong tanpa tulisan — tinggal lampirkan ${lastDesktopReceiptPdfInfo.fileName}.`, "success");
+  return true;
+}
+
+function redownloadDesktopReceiptPdf() {
+  if (!lastDesktopReceiptPdfInfo) return false;
+  const { blob, pdfBytes, fileName } = lastDesktopReceiptPdfInfo;
+  triggerFileBlobDownload(blob, pdfBytes, fileName);
+  showToast(`Mengunduh ulang ${fileName}...`, "info");
+  return true;
+}
+
+// SEND RECEIPT AS REAL PDF TO WHATSAPP (PDF ONLY — NO TEXT RECEIPT OR CAPTION)
 async function sendReceiptPdfToWhatsApp(paymentId) {
   const targetId = paymentId || activeReceiptPaymentId;
   if (!targetId) return false;
@@ -442,9 +520,8 @@ async function sendReceiptPdfToWhatsApp(paymentId) {
   if (!result || !result.blob) return false;
 
   const { blob, pdfBytes, fileName, payment: p } = result;
-  const shortCaption = payload.message || `Terlampir Kuitansi Resmi Pembayaran SPP (${p.id}) dalam format PDF.`;
 
-  // 1. Optional WA Gateway API (auto sends PDF directly without leaving web app)
+  // 1. Optional WA Gateway API (auto sends pure PDF directly without text caption)
   if (
     payload.phone &&
     typeof latestWaGatewayConfig !== 'undefined' &&
@@ -455,7 +532,7 @@ async function sendReceiptPdfToWhatsApp(paymentId) {
   ) {
     try {
       showToast(`Mengirim Kuitansi PDF (${fileName}) via WA Gateway...`, "info");
-      await sendPdfViaWhatsAppGateway(payload.phone, shortCaption, blob, fileName, { paymentId: p.id });
+      await sendPdfViaWhatsAppGateway(payload.phone, "", blob, fileName, { paymentId: p.id });
       showToast(`✅ Kuitansi PDF (${fileName}) berhasil dikirim ke WA ${payload.rawPhone}!`, "success");
       return true;
     } catch (err) {
@@ -463,17 +540,15 @@ async function sendReceiptPdfToWhatsApp(paymentId) {
     }
   }
 
-  // 2. Mobile Share Sheet (shares in-memory PDF directly to WhatsApp without saving to HP storage)
+  // 2. Mobile Share Sheet (shares pure in-memory PDF file directly to WhatsApp without text)
   if (typeof File !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
     try {
       const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
       if (navigator.canShare({ files: [pdfFile] })) {
         await navigator.share({
-          files: [pdfFile],
-          title: `Kuitansi Resmi ${p.id}`,
-          text: shortCaption
+          files: [pdfFile]
         });
-        showToast("Kuitansi PDF dibagikan langsung ke WhatsApp tanpa disimpan ke penyimpanan!", "success");
+        showToast("Kuitansi PDF (tanpa tulisan) dibagikan langsung ke WhatsApp!", "success");
         return true;
       }
     } catch (err) {
@@ -481,15 +556,9 @@ async function sendReceiptPdfToWhatsApp(paymentId) {
     }
   }
 
-  // 3. Desktop Fallback (desktop browser cannot attach local PDF straight to wa.me automatically)
+  // 3. Desktop / Non-HTTPS Fallback (download PDF + guide admin to attach PDF without sending text)
   triggerFileBlobDownload(blob, pdfBytes, fileName);
-  if (payload.phone) {
-    window.open(payload.waUrl, '_blank');
-    showToast(`File ${fileName} siap & chat WA (${payload.rawPhone}) dibuka — tinggal seret/lampirkan file PDF ke chat WA.`, "info");
-    return true;
-  }
-
-  showToast(`Kuitansi ${fileName} berhasil dibuat (PDF). Lengkapi No. WA murid untuk membuka chat WA.`, "info");
+  openReceiptDesktopWaGuide(result, payload);
   return true;
 }
 

@@ -53,15 +53,9 @@ Terima kasih atas kepercayaannya bersama ${s.clubName}. Salam olahraga & sehat s
   showToast(`Membuka WhatsApp untuk mengirim tagihan ${student.name}...`, "info");
 }
 
-// 2. PAYMENT RECEIPT CONFIRMATION (SHORT INTRO FOR PDF RECEIPT)
-function getReceiptPdfShortCaption(paymentId) {
-  const p = appState.payments.find(x => x.id === paymentId);
-  if (!p) return "";
-  const student = appState.students.find(s => s.id === p.studentId);
-  const s = appState.settings;
-  const parentName = student ? (student.parent || 'Orang Tua / Wali') : 'Orang Tua / Wali';
-  const studentName = student ? student.name : p.studentId;
-  return `Halo Bapak/Ibu *${parentName}*, terlampir Kuitansi Resmi Pembayaran SPP (${p.id}) ananda *${studentName}* bulan *${formatMonthLabel(p.month)}* dalam format PDF dari *${s.clubName}*. Terima kasih! 🙏`;
+// 2. PAYMENT RECEIPT CONFIRMATION (PDF ONLY — NO TEXT MESSAGE)
+function getReceiptPdfShortCaption() {
+  return "";
 }
 
 function getReceiptWhatsAppPayload(paymentId) {
@@ -69,15 +63,14 @@ function getReceiptWhatsAppPayload(paymentId) {
   if (!p) return null;
   const student = appState.students.find(s => s.id === p.studentId);
   const phone = student ? formatPhoneForWA(student.phone) : "";
-  const shortCaption = getReceiptPdfShortCaption(paymentId);
 
   return {
     payment: p,
     student,
     phone,
     rawPhone: student ? (student.phone || "") : "",
-    message: shortCaption,
-    waUrl: phone ? `https://wa.me/${phone}?text=${encodeURIComponent(shortCaption)}` : ""
+    message: "",
+    waUrl: phone ? `https://wa.me/${phone}` : ""
   };
 }
 
@@ -85,16 +78,8 @@ function sendWhatsAppReceipt(paymentId) {
   if (typeof sendReceiptPdfToWhatsApp === 'function') {
     return sendReceiptPdfToWhatsApp(paymentId);
   }
-  const payload = getReceiptWhatsAppPayload(paymentId);
-  if (!payload) return false;
-  if (!payload.phone) {
-    showToast("Nomor WhatsApp murid tidak ditemukan! Lengkapi di Data Murid.", "error");
-    return false;
-  }
-
-  window.open(payload.waUrl, '_blank');
-  showToast(`Membuka WhatsApp untuk kuitansi PDF ${payload.payment.id}...`, "info");
-  return true;
+  showToast("Modul Kuitansi PDF belum siap. Silakan muat ulang halaman lalu coba lagi.", "error");
+  return false;
 }
 
 // 3. DIRECT CHAT

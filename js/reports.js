@@ -104,8 +104,8 @@ function renderDashboardBillingTable(activeStudents, monthPayments) {
               <button class="btn btn-sm btn-outline" title="Cetak Kuitansi" onclick="openReceiptModal('${payment.id}')">
                 📄 Kuitansi
               </button>
-              <button class="btn btn-sm btn-whatsapp" title="Kirim Bukti via WhatsApp" onclick="sendWhatsAppReceipt('${payment.id}')">
-                📲 Bukti WA
+              <button class="btn btn-sm btn-whatsapp" title="Kirim Kuitansi PDF via WhatsApp" onclick="sendReceiptPdfToWhatsApp('${payment.id}')">
+                📄 Kirim PDF WA
               </button>
             ` : `
               <button class="btn btn-sm btn-accent" title="Catat Pembayaran SPP" onclick="openPaymentForStudent('${s.id}')">
