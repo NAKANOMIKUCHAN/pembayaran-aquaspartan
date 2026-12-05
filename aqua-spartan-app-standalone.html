@@ -2486,6 +2486,9 @@ body.coach-checkin-pending .main-wrapper {
             </p>
           </div>
           <div class="card-header-actions">
+            <button class="btn btn-outline" onclick="openBulkStudentIdModal()">
+              🔢 Atur / Acak ID
+            </button>
             <button class="btn btn-outline" onclick="exportStudentsCSV()">
               📥 Export CSV
             </button>
@@ -3435,6 +3438,69 @@ body.coach-checkin-pending .main-wrapper {
       <div class="modal-footer no-print">
         <button class="btn btn-outline" onclick="closeModal('card-modal')">Tutup</button>
         <button class="btn btn-accent" onclick="downloadMemberCardPNG()">📥 Download Kartu HD (PNG)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL 7: BULK / SPACED STUDENT ID MANAGER
+       ======================================================================== -->
+  <div id="bulk-id-modal" class="modal-backdrop">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3>🔢 Atur / Acak Ulang Nomor ID Murid</h3>
+        <button class="modal-close-btn" onclick="closeModal('bulk-id-modal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:0.84rem;color:#0c4a6e;">
+          <strong>Aman untuk data murid & keuangan:</strong> Fitur ini <strong>hanya mengubah nomor ID (AS-...)</strong>. Nama murid, tarif, jadwal, riwayat pembayaran, dan absensi tetap menempel pada masing-masing anak.
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:12px;">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button type="button" class="btn btn-accent" onclick="generateSpacedRandomStudentIds()">
+              🎲 Buat ID Acak / Bercelah (Annasya AS-005, 30→32, dst.)
+            </button>
+            <button type="button" class="btn btn-outline" onclick="resetBulkStudentIdDraft()">
+              🔄 Reset Draft
+            </button>
+            <button type="button" id="bulk-id-rollback-btn" class="btn btn-outline" style="display:none;" onclick="rollbackLastBulkStudentIds()">
+              ↩️ Kembalikan ID Sebelumnya
+            </button>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.8rem;color:var(--slate-700);cursor:pointer;">
+            <input type="checkbox" id="bulk-id-auto-backup" checked />
+            Download Backup JSON otomatis sebelum simpan
+          </label>
+        </div>
+
+        <div class="toolbar" style="margin-bottom:10px;">
+          <div class="toolbar-search" style="flex:1;">
+            <span class="search-icon">🔍</span>
+            <input type="text" id="bulk-id-search" placeholder="Cari ID saat ini atau nama murid..." oninput="renderBulkStudentIdRows()" />
+          </div>
+        </div>
+
+        <div class="table-responsive" style="max-height:46vh;overflow-y:auto;border:1px solid var(--border-color);border-radius:10px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID Sekarang</th>
+                <th>Nama Murid & Status</th>
+                <th>ID Baru</th>
+                <th>Geser Cepat</th>
+              </tr>
+            </thead>
+            <tbody id="bulk-id-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div id="bulk-id-summary" style="font-size:0.82rem;font-weight:600;color:var(--slate-600);">Siap mengatur ID</div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-outline" onclick="closeModal('bulk-id-modal')">Batal</button>
+          <button type="button" id="bulk-id-save-btn" class="btn btn-primary" onclick="applyBulkStudentIds()">💾 Simpan & Terapkan Semua ID</button>
+        </div>
       </div>
     </div>
   </div>
@@ -6925,6 +6991,448 @@ function confirmDeleteStudent(studentId) {
     renderPayments();
     if (typeof renderAttendance === 'function') renderAttendance();
     if (typeof renderReports === 'function') renderReports();
+  }
+}
+
+// ============================================================================
+// BULK & SPACED/RANDOM STUDENT ID MANAGER
+// ============================================================================
+const BULK_ID_ROLLBACK_KEY = 'AQUA_SPARTAN_ID_ROLLBACK_v1';
+let bulkIdDraftMap = {};
+
+function escapeStudentHtml(val) {
+  return String(val == null ? '' : val).replace(/[&<>"']/g, ch => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[ch]));
+}
+
+function formatAsStudentId(num) {
+  const n = Math.max(1, parseInt(num, 10) || 1);
+  return n >= 1000 ? `AS-${n}` : `AS-${String(n).padStart(3, '0')}`;
+}
+
+function hasValidBulkRollback() {
+  try {
+    const raw = localStorage.getItem(BULK_ID_ROLLBACK_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return parsed && Array.isArray(parsed.reversePairs) && parsed.reversePairs.length > 0;
+  } catch (e) {
+    return false;
+  }
+}
+
+function openBulkStudentIdModal() {
+  bulkIdDraftMap = {};
+  (appState.students || []).forEach(s => {
+    if (s && s.id) bulkIdDraftMap[s.id] = s.id;
+  });
+
+  const searchEl = document.getElementById('bulk-id-search');
+  if (searchEl) searchEl.value = '';
+
+  const rollbackBtn = document.getElementById('bulk-id-rollback-btn');
+  if (rollbackBtn) {
+    rollbackBtn.style.display = hasValidBulkRollback() ? '' : 'none';
+  }
+
+  renderBulkStudentIdRows();
+  openModal('bulk-id-modal');
+}
+
+function resetBulkStudentIdDraft() {
+  bulkIdDraftMap = {};
+  (appState.students || []).forEach(s => {
+    if (s && s.id) bulkIdDraftMap[s.id] = s.id;
+  });
+  renderBulkStudentIdRows();
+  showToast("Draft dikembalikan ke ID saat ini.", "info");
+}
+
+/**
+ * Generates irregular/spaced AS-XXX IDs preserving AS-001..003, skipping AS-004 so
+ * the 4th active student starts at AS-005, maintaining 30 -> 32 gap, and keeping sibling phones grouped.
+ */
+function generateSpacedRandomStudentIds() {
+  const students = Array.isArray(appState.students) ? [...appState.students] : [];
+  if (students.length === 0) return;
+
+  if (typeof sortStudentsByIdAsc === 'function') {
+    sortStudentsByIdAsc(students);
+  }
+
+  const active = students.filter(s => s && s.status === 'Aktif');
+  const others = students.filter(s => s && s.status !== 'Aktif');
+  const nextDraft = {};
+
+  let prevNum = 0;
+  let prevPhone = '';
+  let clusterRemaining = 3;
+
+  active.forEach((s, idx) => {
+    const cleanPhone = String(s.phone || '').replace(/\D/g, '');
+    const sameSiblingPhone = idx >= 6 && cleanPhone.length >= 8 && cleanPhone === prevPhone;
+
+    let assignedNum;
+    if (idx === 0) {
+      assignedNum = 1;
+    } else if (idx === 1) {
+      assignedNum = 2;
+    } else if (idx === 2) {
+      assignedNum = 3;
+    } else if (idx === 3) {
+      assignedNum = 5;
+    } else if (idx === 4) {
+      assignedNum = 6;
+    } else if (idx === 5) {
+      assignedNum = 7;
+      clusterRemaining = 2 + Math.floor(Math.random() * 3);
+    } else if (sameSiblingPhone) {
+      assignedNum = prevNum + 1;
+    } else if (clusterRemaining <= 0) {
+      const gap = 1 + Math.floor(Math.random() * 2);
+      assignedNum = prevNum + 1 + gap;
+      clusterRemaining = 2 + Math.floor(Math.random() * 4);
+    } else {
+      assignedNum = prevNum + 1;
+      clusterRemaining--;
+    }
+
+    if (idx >= 6 && !sameSiblingPhone && prevNum < 30 && assignedNum > 30) {
+      assignedNum = 30;
+    }
+    if (idx >= 6 && assignedNum === 31) {
+      assignedNum = 32;
+    }
+
+    nextDraft[s.id] = formatAsStudentId(assignedNum);
+    prevNum = assignedNum;
+    prevPhone = cleanPhone;
+  });
+
+  others.forEach((s, idx) => {
+    const cleanPhone = String(s.phone || '').replace(/\D/g, '');
+    const sameSiblingPhone = idx > 0 && cleanPhone.length >= 8 && cleanPhone === prevPhone;
+    const gap = idx === 0 ? 2 : (sameSiblingPhone ? 0 : (Math.random() < 0.35 ? 1 : 0));
+    let assignedNum = prevNum + 1 + gap;
+    if (assignedNum === 31) assignedNum = 32;
+    nextDraft[s.id] = formatAsStudentId(assignedNum);
+    prevNum = assignedNum;
+    prevPhone = cleanPhone;
+  });
+
+  bulkIdDraftMap = nextDraft;
+  renderBulkStudentIdRows();
+  showToast("Pratinjau ID acak/bercelah siap! Cek daftar lalu klik Simpan.", "info");
+}
+
+function getBulkIdValidation() {
+  const students = Array.isArray(appState.students) ? appState.students : [];
+  const counts = {};
+  const pairs = [];
+  const emptyOrigIds = new Set();
+  let changedCount = 0;
+
+  students.forEach(s => {
+    if (!s || !s.id) return;
+    const oldId = String(s.id).trim();
+    const rawNew = Object.prototype.hasOwnProperty.call(bulkIdDraftMap, oldId) ? bulkIdDraftMap[oldId] : oldId;
+    const newId = String(rawNew || '').trim();
+    pairs.push({ oldId, newId });
+    if (newId !== oldId) changedCount++;
+    if (!newId) {
+      emptyOrigIds.add(oldId);
+    } else {
+      counts[newId] = (counts[newId] || 0) + 1;
+    }
+  });
+
+  const duplicateIds = new Set(Object.keys(counts).filter(id => counts[id] > 1));
+  return { pairs, changedCount, duplicateIds, emptyOrigIds };
+}
+
+function updateBulkIdValidationUI() {
+  const { changedCount, duplicateIds, emptyOrigIds } = getBulkIdValidation();
+  const tbody = document.getElementById('bulk-id-tbody');
+  if (tbody) {
+    tbody.querySelectorAll('tr[data-orig-id]').forEach(row => {
+      const origId = row.getAttribute('data-orig-id') || '';
+      const input = row.querySelector('input[data-bulk-input]');
+      const badge = row.querySelector('[data-bulk-badge]');
+      if (!input) return;
+      const val = input.value.trim();
+      const isEmpty = !val;
+      const isDup = !isEmpty && duplicateIds.has(val);
+      const isChanged = !isEmpty && val !== origId;
+      input.style.borderColor = (isEmpty || isDup) ? '#ef4444' : (isChanged ? '#0284c7' : '');
+      input.style.background = (isEmpty || isDup) ? '#fef2f2' : (isChanged ? '#f0f9ff' : '');
+      if (badge) {
+        if (isEmpty) {
+          badge.innerHTML = '<span style="color:#dc2626;font-size:0.72rem;font-weight:700;">Kosong!</span>';
+        } else if (isDup) {
+          badge.innerHTML = '<span style="color:#dc2626;font-size:0.72rem;font-weight:700;">Duplikat!</span>';
+        } else if (isChanged) {
+          badge.innerHTML = '<span style="color:#0284c7;font-size:0.72rem;font-weight:700;">Diubah</span>';
+        } else {
+          badge.innerHTML = '';
+        }
+      }
+    });
+  }
+
+  const summaryEl = document.getElementById('bulk-id-summary');
+  const saveBtn = document.getElementById('bulk-id-save-btn');
+  const hasError = duplicateIds.size > 0 || emptyOrigIds.size > 0;
+  if (summaryEl) {
+    if (emptyOrigIds.size > 0) {
+      summaryEl.style.color = '#dc2626';
+      summaryEl.textContent = `⚠️ Ada ${emptyOrigIds.size} ID yang masih kosong.`;
+    } else if (duplicateIds.size > 0) {
+      summaryEl.style.color = '#dc2626';
+      summaryEl.textContent = `⚠️ Ada ID ganda: ${Array.from(duplicateIds).slice(0, 4).join(', ')}`;
+    } else {
+      summaryEl.style.color = changedCount > 0 ? '#0369a1' : '#64748b';
+      summaryEl.textContent = changedCount > 0
+        ? `✓ ${changedCount} murid akan diubah ID-nya • Tidak ada bentrok`
+        : 'Belum ada perubahan ID';
+    }
+  }
+  if (saveBtn) {
+    saveBtn.disabled = hasError;
+  }
+}
+
+function onBulkIdInputChange(origId, value) {
+  bulkIdDraftMap[origId] = String(value || '').trim();
+  updateBulkIdValidationUI();
+}
+
+function shiftBulkIdDraftFrom(startOrigId, delta = 1) {
+  const students = Array.isArray(appState.students) ? [...appState.students] : [];
+  if (typeof sortStudentsByIdAsc === 'function') {
+    sortStudentsByIdAsc(students);
+  }
+  const startIdx = students.findIndex(s => s && s.id === startOrigId);
+  if (startIdx === -1) return;
+
+  const startVal = Object.prototype.hasOwnProperty.call(bulkIdDraftMap, startOrigId) ? bulkIdDraftMap[startOrigId] : startOrigId;
+  const thresholdNum = typeof parseStudentIdNumber === 'function' ? parseStudentIdNumber(startVal) : 0;
+
+  students.forEach((s, idx) => {
+    if (!s || !s.id) return;
+    const curDraft = String(Object.prototype.hasOwnProperty.call(bulkIdDraftMap, s.id) ? bulkIdDraftMap[s.id] : s.id).trim();
+    const curNum = typeof parseStudentIdNumber === 'function' ? parseStudentIdNumber(curDraft) : Number.MAX_SAFE_INTEGER;
+    if (idx >= startIdx || (curNum >= thresholdNum && curNum < Number.MAX_SAFE_INTEGER)) {
+      if (curNum < Number.MAX_SAFE_INTEGER) {
+        bulkIdDraftMap[s.id] = formatAsStudentId(Math.max(1, curNum + delta));
+      }
+    }
+  });
+
+  renderBulkStudentIdRows();
+}
+
+function renderBulkStudentIdRows() {
+  const tbody = document.getElementById('bulk-id-tbody');
+  if (!tbody) return;
+
+  const q = (document.getElementById('bulk-id-search')?.value || '').toLowerCase().trim();
+  const students = Array.isArray(appState.students) ? appState.students : [];
+  const filtered = students.filter(s => {
+    if (!s) return false;
+    if (!q) return true;
+    const draft = String(Object.prototype.hasOwnProperty.call(bulkIdDraftMap, s.id) ? bulkIdDraftMap[s.id] : s.id);
+    return s.id.toLowerCase().includes(q) ||
+           draft.toLowerCase().includes(q) ||
+           (s.name && s.name.toLowerCase().includes(q));
+  });
+
+  tbody.innerHTML = filtered.map(s => {
+    const draftVal = Object.prototype.hasOwnProperty.call(bulkIdDraftMap, s.id) ? bulkIdDraftMap[s.id] : s.id;
+    const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
+    const statusClass = s.status === 'Aktif' ? 'badge-active' : s.status === 'Cuti' ? 'badge-leave' : 'badge-inactive';
+    const escOrig = escapeStudentHtml(s.id);
+    const escDraft = escapeStudentHtml(draftVal);
+    return `
+      <tr data-orig-id="${escOrig}">
+        <td style="font-weight:700;color:var(--slate-600);white-space:nowrap;">${escOrig}</td>
+        <td>
+          <div style="font-weight:700;color:var(--navy-950);">${escapeStudentHtml(displayName)}</div>
+          <span class="badge ${statusClass}" style="font-size:0.68rem;margin-top:2px;">${escapeStudentHtml(s.status || 'Aktif')}</span>
+        </td>
+        <td>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <input type="text" class="input-control" data-bulk-input="1"
+              value="${escDraft}"
+              data-student-id="${escOrig}"
+              style="width:110px;padding:6px 8px;font-weight:700;"
+              oninput="onBulkIdInputChange(this.getAttribute('data-student-id'), this.value)" />
+            <span data-bulk-badge="1"></span>
+          </div>
+        </td>
+        <td>
+          <button type="button" class="btn btn-sm btn-outline" data-shift-id="${escOrig}" onclick="shiftBulkIdDraftFrom(this.getAttribute('data-shift-id'), 1)" title="Geser +1 mulai murid ini ke bawah">+1 ↓</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  updateBulkIdValidationUI();
+}
+
+/**
+ * Atomically applies an array of { oldId, newId } mappings across students, payments, and attendance
+ * in a single collision-free pass (safe even for cyclic shifts like AS-004->AS-005 and AS-005->AS-006).
+ */
+function applyStudentIdRemapping(stateObj, idPairs) {
+  if (!stateObj || !Array.isArray(stateObj.students) || !Array.isArray(idPairs)) {
+    throw new Error("Data murid tidak valid.");
+  }
+
+  const idMap = {};
+  const oldIdsSet = new Set();
+  const newIdsSet = new Set();
+  let changed = 0;
+
+  idPairs.forEach(({ oldId, newId }) => {
+    const cleanOld = String(oldId || '').trim();
+    const cleanNew = String(newId || '').trim();
+    if (!cleanOld || !cleanNew) {
+      throw new Error("Semua ID murid wajib diisi.");
+    }
+    if (newIdsSet.has(cleanNew)) {
+      throw new Error(`ID Murid ${cleanNew} duplikat.`);
+    }
+    oldIdsSet.add(cleanOld);
+    newIdsSet.add(cleanNew);
+    idMap[cleanOld] = cleanNew;
+    if (cleanOld !== cleanNew) changed++;
+  });
+
+  if (changed === 0) return 0;
+
+  stateObj.students.forEach(s => {
+    if (!s || !s.id) return;
+    const oldId = String(s.id).trim();
+    if (Object.prototype.hasOwnProperty.call(idMap, oldId)) {
+      s.id = idMap[oldId];
+    }
+  });
+
+  if (Array.isArray(stateObj.payments)) {
+    stateObj.payments.forEach(p => {
+      if (!p || typeof p !== 'object') return;
+      const pid = String(p.studentId || '').trim();
+      if (!pid) return;
+      if (Object.prototype.hasOwnProperty.call(idMap, pid)) {
+        p.studentId = idMap[pid];
+      } else if (!oldIdsSet.has(pid) && newIdsSet.has(pid)) {
+        p.studentId = `${pid} (Arsip)`;
+      }
+    });
+  }
+
+  if (Array.isArray(stateObj.attendance)) {
+    stateObj.attendance.forEach(sess => {
+      if (!sess || !sess.records || typeof sess.records !== 'object') return;
+      const nextRecords = {};
+      Object.entries(sess.records).forEach(([recKey, recVal]) => {
+        if (Object.prototype.hasOwnProperty.call(idMap, recKey)) {
+          nextRecords[idMap[recKey]] = recVal;
+        } else if (!newIdsSet.has(recKey)) {
+          nextRecords[recKey] = recVal;
+        }
+      });
+      sess.records = nextRecords;
+    });
+  }
+
+  if (typeof sortStudentsByIdAsc === 'function') {
+    sortStudentsByIdAsc(stateObj.students);
+  }
+  return changed;
+}
+
+function refreshAllViewsAfterBulkId() {
+  renderStudents();
+  renderDashboard();
+  renderPayments();
+  if (typeof renderAttendance === 'function') renderAttendance();
+  if (typeof renderReports === 'function') renderReports();
+}
+
+function applyBulkStudentIds() {
+  const { pairs, changedCount, duplicateIds, emptyOrigIds } = getBulkIdValidation();
+  if (emptyOrigIds.size > 0 || duplicateIds.size > 0) {
+    showToast("Perbaiki dulu ID yang kosong atau ganda sebelum menyimpan.", "error");
+    return;
+  }
+  if (changedCount === 0) {
+    showToast("Belum ada perubahan ID untuk disimpan.", "info");
+    return;
+  }
+  if (!confirm(`Terapkan perubahan ID untuk ${changedCount} murid sekarang?\n\nRiwayat pembayaran dan absensi tiap murid otomatis ikut dipindahkan ke ID barunya.`)) {
+    return;
+  }
+
+  const autoBackup = document.getElementById('bulk-id-auto-backup');
+  if (autoBackup && autoBackup.checked && typeof backupDatabaseJSON === 'function') {
+    backupDatabaseJSON();
+  }
+
+  try {
+    const applied = applyStudentIdRemapping(appState, pairs);
+    try {
+      const reversePairs = pairs.map(({ oldId, newId }) => ({ oldId: newId, newId: oldId }));
+      localStorage.setItem(BULK_ID_ROLLBACK_KEY, JSON.stringify({
+        savedAt: Date.now(),
+        reversePairs
+      }));
+    } catch (e) {}
+    saveState();
+    refreshAllViewsAfterBulkId();
+    closeModal('bulk-id-modal');
+    showToast(`Berhasil memperbarui ${applied} ID murid beserta riwayat bayar & absensi!`, "success");
+  } catch (err) {
+    showToast(err.message || "Gagal memperbarui ID murid.", "error");
+  }
+}
+
+function rollbackLastBulkStudentIds() {
+  try {
+    const raw = localStorage.getItem(BULK_ID_ROLLBACK_KEY);
+    if (!raw) {
+      showToast("Tidak ada riwayat perubahan ID terakhir untuk dikembalikan.", "info");
+      return;
+    }
+    const parsed = JSON.parse(raw);
+    const reversePairs = Array.isArray(parsed && parsed.reversePairs) ? parsed.reversePairs : [];
+    if (reversePairs.length === 0) {
+      showToast("Data rollback tidak valid.", "error");
+      return;
+    }
+    const currentIdSet = new Set((appState.students || []).map(s => String(s && s.id || '').trim()));
+    const matchesCurrent = reversePairs.length === (appState.students || []).length &&
+      reversePairs.every(p => currentIdSet.has(p.oldId));
+    if (!matchesCurrent) {
+      showToast("Daftar murid sudah berubah sejak ubah ID terakhir, rollback dibatalkan.", "error");
+      return;
+    }
+    if (!confirm("Kembalikan seluruh ID murid ke kondisi sebelum perubahan massal terakhir?")) {
+      return;
+    }
+    applyStudentIdRemapping(appState, reversePairs);
+    localStorage.removeItem(BULK_ID_ROLLBACK_KEY);
+    saveState();
+    refreshAllViewsAfterBulkId();
+    closeModal('bulk-id-modal');
+    showToast("ID murid dikembalikan ke kondisi sebelum perubahan terakhir.", "info");
+  } catch (err) {
+    showToast(err.message || "Gagal mengembalikan ID sebelumnya.", "error");
   }
 }
 

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=25" />
+  <link rel="stylesheet" href="css/app.css?v=26" />
 </head>
 <body class="auth-locked">
 
@@ -358,6 +358,9 @@
             </p>
           </div>
           <div class="card-header-actions">
+            <button class="btn btn-outline" onclick="openBulkStudentIdModal()">
+              🔢 Atur / Acak ID
+            </button>
             <button class="btn btn-outline" onclick="exportStudentsCSV()">
               📥 Export CSV
             </button>
@@ -1311,24 +1314,87 @@
     </div>
   </div>
 
+  <!-- ========================================================================
+       MODAL 7: BULK / SPACED STUDENT ID MANAGER
+       ======================================================================== -->
+  <div id="bulk-id-modal" class="modal-backdrop">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3>🔢 Atur / Acak Ulang Nomor ID Murid</h3>
+        <button class="modal-close-btn" onclick="closeModal('bulk-id-modal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:0.84rem;color:#0c4a6e;">
+          <strong>Aman untuk data murid & keuangan:</strong> Fitur ini <strong>hanya mengubah nomor ID (AS-...)</strong>. Nama murid, tarif, jadwal, riwayat pembayaran, dan absensi tetap menempel pada masing-masing anak.
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:12px;">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button type="button" class="btn btn-accent" onclick="generateSpacedRandomStudentIds()">
+              🎲 Buat ID Acak / Bercelah (Annasya AS-005, 30→32, dst.)
+            </button>
+            <button type="button" class="btn btn-outline" onclick="resetBulkStudentIdDraft()">
+              🔄 Reset Draft
+            </button>
+            <button type="button" id="bulk-id-rollback-btn" class="btn btn-outline" style="display:none;" onclick="rollbackLastBulkStudentIds()">
+              ↩️ Kembalikan ID Sebelumnya
+            </button>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.8rem;color:var(--slate-700);cursor:pointer;">
+            <input type="checkbox" id="bulk-id-auto-backup" checked />
+            Download Backup JSON otomatis sebelum simpan
+          </label>
+        </div>
+
+        <div class="toolbar" style="margin-bottom:10px;">
+          <div class="toolbar-search" style="flex:1;">
+            <span class="search-icon">🔍</span>
+            <input type="text" id="bulk-id-search" placeholder="Cari ID saat ini atau nama murid..." oninput="renderBulkStudentIdRows()" />
+          </div>
+        </div>
+
+        <div class="table-responsive" style="max-height:46vh;overflow-y:auto;border:1px solid var(--border-color);border-radius:10px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID Sekarang</th>
+                <th>Nama Murid & Status</th>
+                <th>ID Baru</th>
+                <th>Geser Cepat</th>
+              </tr>
+            </thead>
+            <tbody id="bulk-id-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div id="bulk-id-summary" style="font-size:0.82rem;font-weight:600;color:var(--slate-600);">Siap mengatur ID</div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-outline" onclick="closeModal('bulk-id-modal')">Batal</button>
+          <button type="button" id="bulk-id-save-btn" class="btn btn-primary" onclick="applyBulkStudentIds()">💾 Simpan & Terapkan Semua ID</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container"></div>
 
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=25"></script>
-  <script src="js/signature-data.js?v=25"></script>
-  <script src="js/firebase-auth.js?v=25"></script>
-  <script src="js/coach-monitor.js?v=25"></script>
-  <script src="js/app.js?v=25"></script>
-  <script src="js/students.js?v=25"></script>
-  <script src="js/payments.js?v=25"></script>
-  <script src="js/attendance.js?v=25"></script>
-  <script src="js/reports.js?v=25"></script>
-  <script src="js/receipt-card.js?v=25"></script>
-  <script src="js/whatsapp.js?v=25"></script>
-  <script src="js/settings.js?v=25"></script>
+  <script src="js/logo-data.js?v=26"></script>
+  <script src="js/signature-data.js?v=26"></script>
+  <script src="js/firebase-auth.js?v=26"></script>
+  <script src="js/coach-monitor.js?v=26"></script>
+  <script src="js/app.js?v=26"></script>
+  <script src="js/students.js?v=26"></script>
+  <script src="js/payments.js?v=26"></script>
+  <script src="js/attendance.js?v=26"></script>
+  <script src="js/reports.js?v=26"></script>
+  <script src="js/receipt-card.js?v=26"></script>
+  <script src="js/whatsapp.js?v=26"></script>
+  <script src="js/settings.js?v=26"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
