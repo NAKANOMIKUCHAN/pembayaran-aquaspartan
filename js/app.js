@@ -551,7 +551,7 @@ function formatIndonesianSchedule(raw) {
 
 function parseStudentIdNumber(id) {
   const str = String(id || '').trim();
-  const match = /^(?:AS-?)?(\d+)$/i.exec(str);
+  const match = /^(?:AS[\s._-]*)?(\d+)$/i.exec(str) || /(\d+)$/.exec(str);
   return match ? parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER;
 }
 

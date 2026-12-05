@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=22" />
+  <link rel="stylesheet" href="css/app.css?v=23" />
 </head>
 <body class="auth-locked">
 
@@ -1317,22 +1317,33 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=22"></script>
-  <script src="js/signature-data.js?v=22"></script>
-  <script src="js/firebase-auth.js?v=22"></script>
-  <script src="js/coach-monitor.js?v=22"></script>
-  <script src="js/app.js?v=22"></script>
-  <script src="js/students.js?v=22"></script>
-  <script src="js/payments.js?v=22"></script>
-  <script src="js/attendance.js?v=22"></script>
-  <script src="js/reports.js?v=22"></script>
-  <script src="js/receipt-card.js?v=22"></script>
-  <script src="js/whatsapp.js?v=22"></script>
-  <script src="js/settings.js?v=22"></script>
+  <script src="js/logo-data.js?v=23"></script>
+  <script src="js/signature-data.js?v=23"></script>
+  <script src="js/firebase-auth.js?v=23"></script>
+  <script src="js/coach-monitor.js?v=23"></script>
+  <script src="js/app.js?v=23"></script>
+  <script src="js/students.js?v=23"></script>
+  <script src="js/payments.js?v=23"></script>
+  <script src="js/attendance.js?v=23"></script>
+  <script src="js/reports.js?v=23"></script>
+  <script src="js/receipt-card.js?v=23"></script>
+  <script src="js/whatsapp.js?v=23"></script>
+  <script src="js/settings.js?v=23"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('sw.js').catch(() => {});
+        const hadController = !!navigator.serviceWorker.controller;
+        let refreshing = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (!hadController || refreshing) return;
+          refreshing = true;
+          window.location.reload();
+        });
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+          if (reg && typeof reg.update === 'function') {
+            reg.update().catch(() => {});
+          }
+        }).catch(() => {});
       });
     }
   </script>
