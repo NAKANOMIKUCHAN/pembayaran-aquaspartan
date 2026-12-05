@@ -79,13 +79,15 @@ function renderDashboardBillingTable(activeStudents, monthPayments) {
   tbody.innerHTML = list.map(s => {
     const payment = monthPayments.find(p => p.studentId === s.id);
     const isPaid = !!payment;
+    const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
+    const displayParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '-';
 
     return `
       <tr>
         <td style="font-weight:700;color:var(--navy-900);">${s.id}</td>
         <td>
-          <div style="font-weight:700;color:var(--navy-950);">${s.name}</div>
-          <div style="font-size:0.75rem;color:var(--slate-500);">${s.parent || '-'} • ${s.phone || '-'}</div>
+          <div style="font-weight:700;color:var(--navy-950);">${displayName}</div>
+          <div style="font-size:0.75rem;color:var(--slate-500);">${displayParent} • ${s.phone || '-'}</div>
         </td>
         <td>
           <span class="badge badge-package">${s.pkg}</span>
@@ -300,12 +302,13 @@ function renderMonthlyTransactionsTable() {
 
   tbody.innerHTML = monthPayments.map((p, idx) => {
     const student = appState.students.find(s => s.id === p.studentId);
+    const stuName = student ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name) : p.studentId;
     return `
       <tr>
         <td>${idx + 1}</td>
         <td style="font-weight:700;color:#0284c7;">${p.id}</td>
         <td>${formatDateIndo(p.date)}</td>
-        <td style="font-weight:600;">${student ? student.name : p.studentId} (${p.studentId})</td>
+        <td style="font-weight:600;">${stuName} (${p.studentId})</td>
         <td>${p.method}</td>
         <td style="font-weight:800;color:var(--emerald-600);">${formatRupiah(p.amount)}</td>
       </tr>
@@ -317,7 +320,9 @@ function renderMonthlyTransactionsTable() {
 function exportStudentsCSV() {
   let csv = "ID Murid,Nama Lengkap,Jenis Kelamin,Usia,Nama Orang Tua,No Telepon,Paket,Jadwal,Tarif SPP,Status,Catatan\n";
   appState.students.forEach(s => {
-    csv += `"${s.id}","${s.name}","${s.gender || ''}","${s.age || ''}","${s.parent || ''}","${s.phone || ''}","${s.pkg}","${s.schedule || ''}",${s.fee},"${s.status}","${(s.notes || '').replace(/"/g, '""')}"\n`;
+    const stuName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
+    const stuParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '';
+    csv += `"${s.id}","${stuName}","${s.gender || ''}","${s.age || ''}","${stuParent}","${s.phone || ''}","${s.pkg}","${s.schedule || ''}",${s.fee},"${s.status}","${(s.notes || '').replace(/"/g, '""')}"\n`;
   });
   downloadCSV(csv, `Data_Murid_Aqua_Spartan_${new Date().toISOString().slice(0, 10)}.csv`);
   showToast("Data Murid berhasil diexport ke CSV!", "success");
@@ -327,7 +332,7 @@ function exportPaymentsCSV() {
   let csv = "No Kuitansi,ID Murid,Nama Murid,Bulan Tagihan,Tanggal Bayar,Nominal,Metode,Catatan\n";
   appState.payments.forEach(p => {
     const stu = appState.students.find(s => s.id === p.studentId);
-    const stuName = stu ? stu.name : p.studentId;
+    const stuName = stu ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(stu.name) : stu.name) : p.studentId;
     csv += `"${p.id}","${p.studentId}","${stuName}","${p.month}","${p.date}",${p.amount},"${p.method}","${(p.note || '').replace(/"/g, '""')}"\n`;
   });
   downloadCSV(csv, `Data_Pembayaran_Aqua_Spartan_${new Date().toISOString().slice(0, 10)}.csv`);
@@ -344,7 +349,9 @@ function exportMonthlyBillingCSV() {
   activeStudents.forEach(s => {
     const pay = monthPayments.find(p => p.studentId === s.id);
     const isPaid = !!pay;
-    csv += `"${s.id}","${s.name}","${s.parent || ''}","${s.phone || ''}","${s.pkg}",${s.fee},"${isPaid ? 'LUNAS' : 'BELUM BAYAR'}","${pay ? pay.id : '-'}","${pay ? pay.date : '-'}","${pay ? pay.method : '-'}"\n`;
+    const stuName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
+    const stuParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '';
+    csv += `"${s.id}","${stuName}","${stuParent}","${s.phone || ''}","${s.pkg}",${s.fee},"${isPaid ? 'LUNAS' : 'BELUM BAYAR'}","${pay ? pay.id : '-'}","${pay ? pay.date : '-'}","${pay ? pay.method : '-'}"\n`;
   });
 
   downloadCSV(csv, `Rekap_SPP_${appState.activeMonth}_Aqua_Spartan.csv`);

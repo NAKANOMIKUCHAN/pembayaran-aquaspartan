@@ -92,15 +92,22 @@ function openReceiptModal(paymentId) {
   const student = appState.students.find(s => s.id === p.studentId);
   const settings = appState.settings;
 
+  const displayStudentName = student
+    ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name)
+    : p.studentId;
+  const displayParentName = student && student.parent
+    ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent)
+    : '-';
+
   // Set modal text contents
   document.getElementById('rec-club-name').textContent = settings.clubName.toUpperCase();
   document.getElementById('rec-club-address').textContent = settings.address;
   document.getElementById('rec-club-phone').textContent = settings.phone;
   document.getElementById('rec-id').textContent = p.id;
   document.getElementById('rec-date').textContent = formatDateIndo(p.date);
-  document.getElementById('rec-student-name').textContent = student ? student.name : p.studentId;
+  document.getElementById('rec-student-name').textContent = displayStudentName;
   document.getElementById('rec-student-id').textContent = student ? `${student.id} (${student.pkg})` : p.studentId;
-  document.getElementById('rec-student-parent').textContent = student ? `${student.parent || '-'} (${student.phone || '-'})` : '-';
+  document.getElementById('rec-student-parent').textContent = student ? `${displayParentName} (${student.phone || '-'})` : '-';
   document.getElementById('rec-month').textContent = formatMonthLabel(p.month);
   document.getElementById('rec-method').textContent = p.method || 'Tunai';
   document.getElementById('rec-note').textContent = p.note || 'SPP Bulanan Lunas';
@@ -113,7 +120,7 @@ function openReceiptModal(paymentId) {
   if (waTargetEl) {
     const cleanWa = (typeof formatPhoneForWA === 'function' && student) ? formatPhoneForWA(student.phone) : '';
     if (cleanWa) {
-      waTargetEl.textContent = `📱 Tujuan WA: ${student.parent || student.name} (${student.phone}) — Kuitansi dikirim hanya sebagai dokumen PDF Resmi (tanpa tulisan)`;
+      waTargetEl.textContent = `📱 Tujuan WA: ${displayParentName !== '-' ? displayParentName : displayStudentName} (${student.phone}) — Kuitansi dikirim hanya sebagai dokumen PDF Resmi (tanpa tulisan)`;
       waTargetEl.className = 'receipt-wa-target has-phone';
     } else {
       waTargetEl.textContent = '⚠️ Nomor WA murid/wali belum diisi. Lengkapi nomor di Data Murid untuk mengirim Kuitansi PDF.';
@@ -210,11 +217,18 @@ function buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig, 
   ctx.fillText("Tanggal: " + formatDateIndo(p.date), baseW - 50, 108);
   ctx.textAlign = "left";
 
+  const displayStudentName = student
+    ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name)
+    : p.studentId;
+  const displayParentName = student && student.parent
+    ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent)
+    : '-';
+
   // Table of Details
   const rows = [
-    ["Telah Diterima Dari", ": " + (student ? student.name : p.studentId)],
+    ["Telah Diterima Dari", ": " + displayStudentName],
     ["No. Induk / Paket", ": " + (student ? `${student.id} • ${student.pkg}` : p.studentId)],
-    ["Orang Tua / No. HP", ": " + (student ? `${student.parent || '-'} (${student.phone || '-'})` : '-')],
+    ["Orang Tua / No. HP", ": " + (student ? `${displayParentName} (${student.phone || '-'})` : '-')],
     ["Untuk Pembayaran", ": SPP Les Renang Bulan " + formatMonthLabel(p.month)],
     ["Metode Pembayaran", ": " + (p.method || 'Tunai')],
     ["Catatan Transaksi", ": " + (p.note || 'SPP Bulanan Lunas')]
@@ -399,7 +413,8 @@ function generateReceiptPdfBlob(paymentId) {
     }
     const student = appState.students.find(s => s.id === p.studentId);
     const settings = appState.settings;
-    const fileName = `Kuitansi_${p.id}_${student ? student.name.replace(/\s+/g, '_') : 'Murid'}.pdf`;
+    const cleanStudentName = student ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name) : '';
+    const fileName = `Kuitansi_${p.id}_${cleanStudentName ? cleanStudentName.replace(/\s+/g, '_') : 'Murid'}.pdf`;
 
     prepareReceiptAssetsAndRun(settings, (loadedLogo, loadedSig) => {
       const canvas = buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig, 1.5);
@@ -444,6 +459,12 @@ function triggerFileBlobDownload(blob, pdfBytes, fileName) {
 function openReceiptDesktopWaGuide(result, payload) {
   const { blob, pdfBytes, fileName, payment: p, student } = result;
   const cleanWaUrl = payload && payload.phone ? `https://wa.me/${payload.phone}` : '';
+  const displayStudentName = student
+    ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name)
+    : p.studentId;
+  const displayParentName = student && student.parent
+    ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent)
+    : '';
   lastDesktopReceiptPdfInfo = {
     blob,
     pdfBytes,
@@ -451,8 +472,8 @@ function openReceiptDesktopWaGuide(result, payload) {
     waUrl: cleanWaUrl,
     phone: payload ? payload.phone : '',
     rawPhone: payload ? payload.rawPhone : '',
-    studentName: student ? student.name : p.studentId,
-    parentName: student ? (student.parent || student.name) : p.studentId,
+    studentName: displayStudentName,
+    parentName: displayParentName || displayStudentName,
     paymentId: p.id
   };
 
@@ -580,7 +601,8 @@ function downloadReceiptPNG() {
   if (!p) return;
   const student = appState.students.find(s => s.id === p.studentId);
   const settings = appState.settings;
-  const fileName = `Kuitansi_${p.id}_${student ? student.name.replace(/\s+/g, '_') : 'Murid'}.png`;
+  const cleanStudentName = student ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name) : '';
+  const fileName = `Kuitansi_${p.id}_${cleanStudentName ? cleanStudentName.replace(/\s+/g, '_') : 'Murid'}.png`;
 
   prepareReceiptAssetsAndRun(settings, (loadedLogo, loadedSig) => {
     const canvas = buildReceiptCanvasElement(p, student, settings, loadedLogo, loadedSig, 1);
@@ -599,12 +621,14 @@ function openMemberCardModal(studentId) {
 
   activeMemberCardStudentId = studentId;
   const settings = appState.settings;
+  const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
+  const displayParent = student.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent) : '-';
 
   document.getElementById('mc-club-name').textContent = settings.clubName.toUpperCase();
   document.getElementById('mc-id').textContent = student.id;
-  document.getElementById('mc-name').textContent = student.name;
+  document.getElementById('mc-name').textContent = displayName;
   document.getElementById('mc-pkg').textContent = student.pkg;
-  document.getElementById('mc-parent').textContent = `${student.parent || '-'} (${student.phone || '-'})`;
+  document.getElementById('mc-parent').textContent = `${displayParent} (${student.phone || '-'})`;
   document.getElementById('mc-schedule').textContent = student.schedule || 'Sesuai Jadwal Klub';
 
   const statusIdEl = document.getElementById('mc-status-id');
@@ -695,9 +719,12 @@ function downloadMemberCardPNG() {
     ctx.font = "bold 16px monospace";
     ctx.fillText("NO. INDUK: " + student.id, 56, 200);
 
+    const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
+    const displayParent = student.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent) : '-';
+
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 34px sans-serif";
-    ctx.fillText(student.name.toUpperCase(), 56, 250);
+    ctx.fillText(displayName.toUpperCase(), 56, 250);
 
     // Category Pill
     ctx.fillStyle = "#f59e0b";
@@ -707,7 +734,7 @@ function downloadMemberCardPNG() {
     // Details Grid
     const details = [
       ["Usia & Gender", (student.age || '-') + " • " + (student.gender || '-')],
-      ["Orang Tua / Wali", student.parent || '-'],
+      ["Orang Tua / Wali", displayParent],
       ["Kontak Darurat / WA", student.phone || '-'],
       ["Jadwal Latihan", student.schedule || 'Sesuai Jadwal Klub']
     ];
@@ -756,7 +783,8 @@ function downloadMemberCardPNG() {
 
     // Trigger download
     const link = document.createElement('a');
-    link.download = `Kartu_Anggota_${student.id}_${student.name.replace(/\s+/g, '_')}.png`;
+    const cleanName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
+    link.download = `Kartu_Anggota_${student.id}_${cleanName.replace(/\s+/g, '_')}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
     showToast("Kartu Anggota Digital berhasil diunduh (HD PNG)!", "success");

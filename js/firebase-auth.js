@@ -699,7 +699,7 @@ function applyRemoteFirebaseData(remote) {
     appState.payments = [];
     appState.students = normalizeArray(remote.students, []).map(s => ({
       id: s.id,
-      name: s.name,
+      name: typeof formatIndonesianProperName === "function" ? formatIndonesianProperName(s.name) : s.name,
       pkg: s.pkg,
       schedule: s.schedule,
       status: s.status
@@ -748,6 +748,9 @@ function applyRemoteFirebaseData(remote) {
     appState.packages = JSON.parse(JSON.stringify(defaultPackages));
   }
   appState.students = normalizeArray(remote.students, []);
+  const shouldSyncNormalizedNames = typeof normalizeStudentList === "function"
+    ? normalizeStudentList(appState.students)
+    : false;
   appState.payments = normalizeArray(remote.payments, []);
   appState.attendance = normalizeArray(remote.attendance, []).map(item => ({
     date: item.date || "",
@@ -769,7 +772,7 @@ function applyRemoteFirebaseData(remote) {
     const isEditingSettings = activeEl && activeEl.closest && activeEl.closest("#tab-settings");
     renderAllViews({ skipSettingsInputs: !!isEditingSettings });
   }
-  if (shouldSyncRestoredPool && typeof pushStateToFirebase === "function") {
+  if ((shouldSyncRestoredPool || shouldSyncNormalizedNames) && typeof pushStateToFirebase === "function") {
     setTimeout(() => {
       if (typeof isAdminRole === "function" && isAdminRole()) {
         pushStateToFirebase();

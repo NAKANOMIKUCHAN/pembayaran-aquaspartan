@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=20" />
+  <link rel="stylesheet" href="css/app.css?v=21" />
 </head>
 <body class="auth-locked">
 
@@ -985,7 +985,7 @@
             </div>
             <div class="form-group">
               <label class="form-label">Nama Lengkap Murid *</label>
-              <input type="text" id="input-student-name" class="input-control" placeholder="Nama lengkap atlet..." required />
+              <input type="text" id="input-student-name" class="input-control" placeholder="Nama lengkap atlet..." onblur="if(typeof formatIndonesianProperName==='function')this.value=formatIndonesianProperName(this.value)" required />
             </div>
             <div class="form-group">
               <label class="form-label">Jenis Kelamin</label>
@@ -1004,7 +1004,7 @@
             </div>
             <div class="form-group">
               <label class="form-label">Nama Orang Tua / Wali</label>
-              <input type="text" id="input-student-parent" class="input-control" placeholder="Contoh: Bpk. Bambang" />
+              <input type="text" id="input-student-parent" class="input-control" placeholder="Contoh: Bpk. Bambang" onblur="if(typeof formatIndonesianProperName==='function')this.value=formatIndonesianProperName(this.value)" />
             </div>
             <div class="form-group">
               <label class="form-label">No. WhatsApp / HP</label>
@@ -1317,18 +1317,18 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=20"></script>
-  <script src="js/signature-data.js?v=20"></script>
-  <script src="js/firebase-auth.js?v=20"></script>
-  <script src="js/coach-monitor.js?v=20"></script>
-  <script src="js/app.js?v=20"></script>
-  <script src="js/students.js?v=20"></script>
-  <script src="js/payments.js?v=20"></script>
-  <script src="js/attendance.js?v=20"></script>
-  <script src="js/reports.js?v=20"></script>
-  <script src="js/receipt-card.js?v=20"></script>
-  <script src="js/whatsapp.js?v=20"></script>
-  <script src="js/settings.js?v=20"></script>
+  <script src="js/logo-data.js?v=21"></script>
+  <script src="js/signature-data.js?v=21"></script>
+  <script src="js/firebase-auth.js?v=21"></script>
+  <script src="js/coach-monitor.js?v=21"></script>
+  <script src="js/app.js?v=21"></script>
+  <script src="js/students.js?v=21"></script>
+  <script src="js/payments.js?v=21"></script>
+  <script src="js/attendance.js?v=21"></script>
+  <script src="js/reports.js?v=21"></script>
+  <script src="js/receipt-card.js?v=21"></script>
+  <script src="js/whatsapp.js?v=21"></script>
+  <script src="js/settings.js?v=21"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

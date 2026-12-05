@@ -62,7 +62,7 @@ function renderPayments() {
 
   tbody.innerHTML = filtered.map(p => {
     const student = appState.students.find(s => s.id === p.studentId);
-    const stuName = student ? student.name : p.studentId;
+    const stuName = student ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name) : p.studentId;
     const stuPkg = student ? student.pkg : '-';
 
     return `
@@ -117,7 +117,8 @@ function openNewPaymentModal() {
       <option value="">-- Pilih Murid / Atlet --</option>
       ${activeStudents.map(s => {
         const isPaid = isStudentPaidForMonth(s.id, appState.activeMonth);
-        return `<option value="${s.id}" data-fee="${s.fee}">${s.id} - ${s.name} (${s.pkg}) ${isPaid ? '[Sudah Bayar]' : '[Belum Bayar]'}</option>`;
+        const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
+        return `<option value="${s.id}" data-fee="${s.fee}">${s.id} - ${displayName} (${s.pkg}) ${isPaid ? '[Sudah Bayar]' : '[Belum Bayar]'}</option>`;
       }).join('')}
     `;
   }

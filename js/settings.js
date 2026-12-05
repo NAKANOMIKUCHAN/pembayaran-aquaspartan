@@ -424,6 +424,9 @@ function restoreDatabaseJSON(event) {
       }
       if (confirm("Perhatian: Memulihkan backup akan menimpa seluruh data yang ada saat ini.\nLanjutkan proses restore?")) {
         appState = data;
+        if (typeof normalizeStudentList === "function") {
+          normalizeStudentList(appState.students);
+        }
         saveState();
         renderSettings();
         renderDashboard();

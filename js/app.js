@@ -216,6 +216,7 @@ function initCoachLocalCache() {
         logo: getClubLogoSrc(parsed.settings && parsed.settings.logo)
       };
       appState.students = Array.isArray(parsed.students) ? parsed.students : [];
+      normalizeStudentList(appState.students);
       appState.attendance = Array.isArray(parsed.attendance) ? parsed.attendance : [];
     } else {
       appState.settings = {
@@ -267,8 +268,12 @@ function initStorage() {
         ? parsed.packages
         : JSON.parse(JSON.stringify(DEFAULT_STATE.packages));
       appState.students = Array.isArray(parsed.students) ? parsed.students : [];
+      const localNamesChanged = normalizeStudentList(appState.students);
       appState.payments = Array.isArray(parsed.payments) ? parsed.payments : [];
       appState.attendance = Array.isArray(parsed.attendance) ? parsed.attendance : [];
+      if (localNamesChanged) {
+        saveLocalOnlyState();
+      }
     } else {
       saveLocalOnlyState();
     }
@@ -360,6 +365,164 @@ function terbilangRupiah(nominal) {
     return bagi(Math.floor(n / 1000000000)) + " Miliar" + bagi(n % 1000000000);
   }
   return bagi(nominal).trim() + " Rupiah";
+}
+
+const ID_NAME_LOWER_CONNECTORS = new Set(['bin', 'binti', 'ibn', 'ibnu', 'dan', 'atau']);
+const ID_NAME_TITLE_ABBR = {
+  bpk: 'Bpk',
+  bp: 'Bp',
+  ibu: 'Ibu',
+  ny: 'Ny',
+  tn: 'Tn',
+  sdr: 'Sdr',
+  sdri: 'Sdri',
+  h: 'H',
+  hj: 'Hj',
+  kh: 'KH',
+  dr: 'Dr',
+  drs: 'Drs',
+  dra: 'Dra',
+  ir: 'Ir',
+  prof: 'Prof',
+  ust: 'Ust'
+};
+const ID_NAME_DOTTED_DEGREES = {
+  'k.h': 'K.H',
+  's.pd': 'S.Pd',
+  's.pd.i': 'S.Pd.I',
+  's.e': 'S.E',
+  's.kom': 'S.Kom',
+  's.t': 'S.T',
+  's.h': 'S.H',
+  's.psi': 'S.Psi',
+  's.sos': 'S.Sos',
+  's.ag': 'S.Ag',
+  's.si': 'S.Si',
+  's.ked': 'S.Ked',
+  's.kep': 'S.Kep',
+  's.gz': 'S.Gz',
+  's.farm': 'S.Farm',
+  's.hum': 'S.Hum',
+  's.ip': 'S.IP',
+  's.i.kom': 'S.I.Kom',
+  'm.pd': 'M.Pd',
+  'm.si': 'M.Si',
+  'm.kom': 'M.Kom',
+  'm.m': 'M.M',
+  'm.t': 'M.T',
+  'm.h': 'M.H',
+  'm.kes': 'M.Kes',
+  'm.kn': 'M.Kn',
+  'm.sc': 'M.Sc',
+  'm.ag': 'M.Ag',
+  'a.md': 'A.Md',
+  'ph.d': 'Ph.D'
+};
+const ID_NAME_COMMA_DEGREES = new Set(['st', 'se', 'sh', 'mm', 'skm', 'phd']);
+
+function capitalizeIndonesianWord(word) {
+  if (!word) return '';
+  const lower = word.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+function formatIndonesianNameToken(token, isStartOfSegment, afterComma) {
+  if (!token) return '';
+  const match = /^([(\["'“]*)(.*?)([)\],;:!?"'”]*)$/.exec(token);
+  if (!match) return token;
+
+  const lead = match[1] || '';
+  const core = match[2] || '';
+  const trail = match[3] || '';
+  if (!core) return token;
+
+  const dotMatch = /^(.*?)(\.+)$/.exec(core);
+  const coreNoTrailDot = dotMatch ? dotMatch[1] : core;
+  const trailDots = dotMatch ? dotMatch[2] : '';
+  const lowerCoreNoDot = coreNoTrailDot.toLowerCase();
+
+  if (ID_NAME_DOTTED_DEGREES[lowerCoreNoDot]) {
+    return lead + ID_NAME_DOTTED_DEGREES[lowerCoreNoDot] + trailDots + trail;
+  }
+
+  if (afterComma && !trailDots && ID_NAME_COMMA_DEGREES.has(lowerCoreNoDot)) {
+    return lead + lowerCoreNoDot.toUpperCase() + trail;
+  }
+
+  if (trailDots && ID_NAME_TITLE_ABBR[lowerCoreNoDot]) {
+    return lead + ID_NAME_TITLE_ABBR[lowerCoreNoDot] + trailDots + trail;
+  }
+
+  if (!isStartOfSegment && !lead && !trailDots && ID_NAME_LOWER_CONNECTORS.has(lowerCoreNoDot)) {
+    return lowerCoreNoDot + trail;
+  }
+
+  const formattedCore = coreNoTrailDot
+    .split('-')
+    .map(hyphPart => {
+      if (!hyphPart) return '';
+      const dotParts = hyphPart.split('.');
+      return dotParts.map((dp, idx) => {
+        if (!dp) return '';
+        const low = dp.toLowerCase();
+        if (idx === 0 && dotParts.length > 1 && ID_NAME_TITLE_ABBR[low]) {
+          return ID_NAME_TITLE_ABBR[low];
+        }
+        return capitalizeIndonesianWord(dp);
+      }).join('.');
+    })
+    .join('-');
+
+  const spacedGlue = formattedCore.replace(
+    /^(Bpk|Bp|Ny|Tn|Sdr|Sdri|Hj|KH|Dr|Drs|Dra|Ir|Prof|Ust)\.([A-Za-z])/g,
+    '$1. $2'
+  );
+  return lead + spacedGlue + trailDots + trail;
+}
+
+/**
+ * Formats Indonesian person names (athletes & parents) into consistent Title Case
+ * while preserving Indonesian titles, dotted degrees, connectors, and apostrophes.
+ */
+function formatIndonesianProperName(raw) {
+  if (raw === null || raw === undefined) return '';
+  const cleaned = String(raw).trim().replace(/\s+/g, ' ').replace(/,([^\s])/g, ', $1');
+  if (!cleaned) return '';
+
+  const segments = cleaned.split('/');
+  return segments.map(seg => {
+    const tokens = seg.trim().split(' ').filter(Boolean);
+    let afterComma = false;
+    return tokens.map((tok, idx) => {
+      const isStart = idx === 0 || afterComma;
+      const res = formatIndonesianNameToken(tok, isStart, afterComma);
+      if (tok.endsWith(',')) afterComma = true;
+      return res;
+    }).join(' ');
+  }).join(cleaned.includes(' / ') ? ' / ' : '/');
+}
+
+function normalizeStudentList(list) {
+  if (!Array.isArray(list)) return false;
+  let changed = false;
+  list.forEach(student => {
+    if (!student || typeof student !== 'object') return;
+    if (typeof student.name === 'string') {
+      const nextName = formatIndonesianProperName(student.name);
+      if (nextName !== student.name) {
+        student.name = nextName;
+        changed = true;
+      }
+    }
+    if (typeof student.parent === 'string') {
+      const nextParent = student.parent.trim() ? formatIndonesianProperName(student.parent) : '';
+      if (nextParent !== student.parent) {
+        student.parent = nextParent;
+        changed = true;
+      }
+    }
+  });
+  return changed;
 }
 
 // TOAST NOTIFICATIONS

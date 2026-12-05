@@ -42,7 +42,9 @@ function renderStudents() {
   }
 
   tbody.innerHTML = filtered.map((s, index) => {
-    const initials = s.name.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
+    const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
+    const displayParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '-';
+    const initials = displayName.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase();
     const isPaid = isStudentPaidForMonth(s.id, appState.activeMonth);
 
     return `
@@ -54,13 +56,13 @@ function renderStudents() {
               ${initials}
             </div>
             <div>
-              <div style="font-weight:700;color:var(--navy-950);">${s.name}</div>
+              <div style="font-weight:700;color:var(--navy-950);">${displayName}</div>
               <div style="font-size:0.75rem;color:var(--slate-500);">${s.gender || 'Atlet'} • ${s.age || '-'}</div>
             </div>
           </div>
         </td>
         <td>
-          <div style="font-weight:600;">${s.parent || '-'}</div>
+          <div style="font-weight:600;">${displayParent}</div>
           <div style="font-size:0.78rem;color:var(--slate-500);">${s.phone || '-'}</div>
         </td>
         <td>
@@ -139,11 +141,11 @@ function openEditStudentModal(studentId) {
   document.getElementById('student-modal-title').innerHTML = '✏️ Edit Data Murid';
   document.getElementById('student-edit-id').value = student.id;
   document.getElementById('input-student-id').value = student.id;
-  document.getElementById('input-student-name').value = student.name;
+  document.getElementById('input-student-name').value = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
   document.getElementById('input-student-gender').value = student.gender || 'Laki-laki';
   document.getElementById('input-student-birthdate').value = student.birthDate || '';
   document.getElementById('input-student-age').value = student.age || '';
-  document.getElementById('input-student-parent').value = student.parent || '';
+  document.getElementById('input-student-parent').value = student.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent) : '';
   document.getElementById('input-student-phone').value = student.phone || '';
   document.getElementById('input-student-pkg').value = student.pkg;
   document.getElementById('input-student-schedule').value = student.schedule || '';
@@ -185,11 +187,13 @@ function handleSaveStudent(event) {
 
   const editId = document.getElementById('student-edit-id').value.trim();
   const id = document.getElementById('input-student-id').value.trim();
-  const name = document.getElementById('input-student-name').value.trim();
+  const rawName = document.getElementById('input-student-name').value.trim();
+  const name = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(rawName) : rawName;
   const gender = document.getElementById('input-student-gender').value;
   const birthDate = document.getElementById('input-student-birthdate').value;
   const age = document.getElementById('input-student-age').value.trim();
-  const parent = document.getElementById('input-student-parent').value.trim();
+  const rawParent = document.getElementById('input-student-parent').value.trim();
+  const parent = rawParent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(rawParent) : rawParent) : '';
   const phone = document.getElementById('input-student-phone').value.trim();
   const pkg = document.getElementById('input-student-pkg').value;
   const schedule = document.getElementById('input-student-schedule').value.trim();

@@ -32,12 +32,15 @@ function sendWhatsAppReminder(studentId) {
   if (s.bankBRI) bankText += `• BRI: *${s.bankBRI}*\n`;
   if (s.qrisInfo) bankText += `• ${s.qrisInfo}\n`;
 
+  const displayStudentName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
+  const displayParentName = student.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent) : 'Orang Tua / Wali';
+
   const msg = 
 `*PEMBERITAHUAN TAGIHAN SPP BULANAN*
 *${s.clubName.toUpperCase()}*
 ----------------------------------------
-Yth. *${student.parent || 'Orang Tua / Wali'}*
-Orang Tua dari ananda: *${student.name}* (ID: ${student.id})
+Yth. *${displayParentName}*
+Orang Tua dari ananda: *${displayStudentName}* (ID: ${student.id})
 Paket Les: *${student.pkg}*
 
 Bersama ini kami informasikan rincian tagihan iuran SPP les renang:
@@ -50,7 +53,7 @@ Konfirmasi atau kirimkan bukti transfer ke nomor ini.
 Terima kasih atas kepercayaannya bersama ${s.clubName}. Salam olahraga & sehat selalu! 🏊‍♂️✨`;
 
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
-  showToast(`Membuka WhatsApp untuk mengirim tagihan ${student.name}...`, "info");
+  showToast(`Membuka WhatsApp untuk mengirim tagihan ${displayStudentName}...`, "info");
 }
 
 // 2. PAYMENT RECEIPT CONFIRMATION (PDF ONLY — NO TEXT MESSAGE)
@@ -93,6 +96,8 @@ function sendWhatsAppDirect(studentId) {
     return;
   }
 
-  const msg = `Halo Bapak/Ibu ${student.parent || ''}, kami dari pengurus *${appState.settings.clubName}* ingin menginformasikan perihal ananda *${student.name}*...`;
+  const displayStudentName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
+  const displayParentName = student.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent) : '';
+  const msg = `Halo Bapak/Ibu ${displayParentName}, kami dari pengurus *${appState.settings.clubName}* ingin menginformasikan perihal ananda *${displayStudentName}*...`;
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
 }
