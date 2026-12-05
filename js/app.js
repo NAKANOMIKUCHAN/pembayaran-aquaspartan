@@ -274,8 +274,8 @@ function initStorage() {
       appState.payments = Array.isArray(parsed.payments) ? parsed.payments : [];
       appState.attendance = Array.isArray(parsed.attendance) ? parsed.attendance : [];
       const localNamesChanged = normalizeStudentList(appState.students);
-      const localIdsChanged = resequenceStudentsAndReferences(appState);
-      if (localNamesChanged || localIdsChanged) {
+      const localOrderChanged = sortStudentsByIdAsc(appState.students);
+      if (localNamesChanged || localOrderChanged) {
         saveLocalOnlyState();
       }
     } else {
@@ -555,25 +555,10 @@ function parseStudentIdNumber(id) {
   return match ? parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER;
 }
 
-function formatSequentialStudentId(num) {
-  return `AS-${String(num).padStart(3, '0')}`;
-}
-
-function getStudentStatusSortRank(status) {
-  const s = String(status || '').trim().toLowerCase();
-  if (s === 'aktif') return 0;
-  if (s === 'cuti') return 1;
-  if (s === 'nonaktif') return 2;
-  return 3;
-}
-
 function sortStudentsByIdAsc(list) {
   if (!Array.isArray(list) || list.length <= 1) return false;
   const indexed = list.map((s, idx) => ({ s, idx }));
   indexed.sort((a, b) => {
-    const ra = getStudentStatusSortRank(a.s && a.s.status);
-    const rb = getStudentStatusSortRank(b.s && b.s.status);
-    if (ra !== rb) return ra - rb;
     const na = parseStudentIdNumber(a.s && a.s.id);
     const nb = parseStudentIdNumber(b.s && b.s.id);
     if (na !== nb) return na - nb;
@@ -586,73 +571,6 @@ function sortStudentsByIdAsc(list) {
     }
     list[i] = indexed[i].s;
   }
-  return changed;
-}
-
-/**
- * Sorts students by numeric ID and renumbers sequentially (AS-001..AS-N),
- * remapping payments.studentId and attendance[].records keys safely without collisions.
- */
-function resequenceStudentsAndReferences(stateObj) {
-  if (!stateObj || !Array.isArray(stateObj.students)) return false;
-  const students = stateObj.students;
-  let changed = sortStudentsByIdAsc(students);
-
-  const idMap = {};
-  const newIds = new Set();
-  let idRenumbered = false;
-
-  students.forEach((student, idx) => {
-    if (!student || typeof student !== 'object') return;
-    const oldId = String(student.id || '').trim();
-    const newId = formatSequentialStudentId(idx + 1);
-    newIds.add(newId);
-    if (oldId && !Object.prototype.hasOwnProperty.call(idMap, oldId)) {
-      idMap[oldId] = newId;
-    }
-    if (student.id !== newId) {
-      student.id = newId;
-      idRenumbered = true;
-      changed = true;
-    }
-  });
-
-  if (!idRenumbered) return changed;
-
-  if (Array.isArray(stateObj.payments)) {
-    stateObj.payments.forEach(p => {
-      if (!p || typeof p !== 'object') return;
-      const pid = String(p.studentId || '').trim();
-      if (!pid) return;
-      if (Object.prototype.hasOwnProperty.call(idMap, pid)) {
-        if (p.studentId !== idMap[pid]) {
-          p.studentId = idMap[pid];
-          changed = true;
-        }
-      } else if (newIds.has(pid)) {
-        // Prevent orphaned payments from deleted students from colliding with reassigned IDs
-        p.studentId = `${pid} (Arsip)`;
-        changed = true;
-      }
-    });
-  }
-
-  if (Array.isArray(stateObj.attendance)) {
-    stateObj.attendance.forEach(session => {
-      if (!session || !session.records || typeof session.records !== 'object') return;
-      const nextRecords = {};
-      Object.entries(session.records).forEach(([recKey, recVal]) => {
-        if (Object.prototype.hasOwnProperty.call(idMap, recKey)) {
-          nextRecords[idMap[recKey]] = recVal;
-        } else if (!newIds.has(recKey)) {
-          nextRecords[recKey] = recVal;
-        }
-      });
-      session.records = nextRecords;
-      changed = true;
-    });
-  }
-
   return changed;
 }
 

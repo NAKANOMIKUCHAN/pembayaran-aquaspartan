@@ -233,8 +233,8 @@ function handleSaveStudent(event) {
         ...appState.students[idx],
         id, name, gender, birthDate, age, parent, phone, pkg, schedule, fee, status, notes
       };
-      if (typeof resequenceStudentsAndReferences === 'function') {
-        resequenceStudentsAndReferences(appState);
+      if (typeof sortStudentsByIdAsc === 'function') {
+        sortStudentsByIdAsc(appState.students);
       }
       showToast(`Data murid ${name} berhasil diperbarui!`, "success");
     }
@@ -248,8 +248,8 @@ function handleSaveStudent(event) {
     appState.students.push({
       id, name, gender, birthDate, age, parent, phone, pkg, schedule, fee, status, notes
     });
-    if (typeof resequenceStudentsAndReferences === 'function') {
-      resequenceStudentsAndReferences(appState);
+    if (typeof sortStudentsByIdAsc === 'function') {
+      sortStudentsByIdAsc(appState.students);
     }
     showToast(`Murid baru ${name} berhasil didaftarkan!`, "success");
   }
@@ -268,25 +268,10 @@ function confirmDeleteStudent(studentId) {
   if (!student) return;
 
   const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
-  if (confirm(`Apakah Anda yakin ingin menghapus murid "${displayName}" (${student.id})?\nCatatan: Semua data riwayat pembayaran murid ini tetap tersimpan dan nomor urut murid lain akan dirapikan otomatis.`)) {
-    appState.payments.forEach(p => {
-      if (p && p.studentId === studentId) {
-        p.studentId = `${student.id} • ${displayName} (Dihapus)`;
-      }
-    });
-    if (Array.isArray(appState.attendance)) {
-      appState.attendance.forEach(sess => {
-        if (sess && sess.records && Object.prototype.hasOwnProperty.call(sess.records, studentId)) {
-          delete sess.records[studentId];
-        }
-      });
-    }
+  if (confirm(`Apakah Anda yakin ingin menghapus murid "${displayName}" (${student.id})?\nCatatan: Semua data riwayat pembayaran murid ini tetap tersimpan.`)) {
     appState.students = appState.students.filter(s => s.id !== studentId);
-    if (typeof resequenceStudentsAndReferences === 'function') {
-      resequenceStudentsAndReferences(appState);
-    }
     saveState();
-    showToast(`Murid ${displayName} telah dihapus & nomor urut dirapikan.`, "info");
+    showToast(`Murid ${displayName} telah dihapus.`, "info");
     renderStudents();
     renderDashboard();
     renderPayments();

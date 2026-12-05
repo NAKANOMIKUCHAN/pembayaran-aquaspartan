@@ -761,9 +761,9 @@ function applyRemoteFirebaseData(remote) {
   const shouldSyncNormalizedNames = typeof normalizeStudentList === "function"
     ? normalizeStudentList(appState.students)
     : false;
-  const shouldSyncResequencedIds = typeof resequenceStudentsAndReferences === "function"
-    ? resequenceStudentsAndReferences(appState)
-    : false;
+  if (typeof sortStudentsByIdAsc === "function") {
+    sortStudentsByIdAsc(appState.students);
+  }
 
   syncMeta.hasLoadedRemote = true;
   try { localStorage.setItem("AQUA_SPARTAN_CLOUD_JOINED", "1"); } catch (e) {}
@@ -778,7 +778,7 @@ function applyRemoteFirebaseData(remote) {
     const isEditingSettings = activeEl && activeEl.closest && activeEl.closest("#tab-settings");
     renderAllViews({ skipSettingsInputs: !!isEditingSettings });
   }
-  if ((shouldSyncRestoredPool || shouldSyncNormalizedNames || shouldSyncResequencedIds) && typeof pushStateToFirebase === "function") {
+  if ((shouldSyncRestoredPool || shouldSyncNormalizedNames) && typeof pushStateToFirebase === "function") {
     setTimeout(() => {
       if (typeof isAdminRole === "function" && isAdminRole()) {
         pushStateToFirebase();
