@@ -50,7 +50,7 @@ function renderStudents() {
 
     return `
       <tr>
-        <td style="font-weight:700;color:var(--navy-900);">${s.id}</td>
+        <td style="font-weight:700;color:var(--navy-900);white-space:nowrap;">${s.id}</td>
         <td>
           <div style="display:flex;align-items:center;gap:10px;">
             <div style="width:36px;height:36px;border-radius:50%;background:#e0f2fe;color:#0284c7;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:0.85rem;border:1px solid #bae6fd;">

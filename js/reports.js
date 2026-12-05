@@ -85,7 +85,7 @@ function renderDashboardBillingTable(activeStudents, monthPayments) {
 
     return `
       <tr>
-        <td style="font-weight:700;color:var(--navy-900);">${s.id}</td>
+        <td style="font-weight:700;color:var(--navy-900);white-space:nowrap;">${s.id}</td>
         <td>
           <div style="font-weight:700;color:var(--navy-950);">${displayName}</div>
           <div style="font-size:0.75rem;color:var(--slate-500);">${displayParent} • ${s.phone || '-'}</div>

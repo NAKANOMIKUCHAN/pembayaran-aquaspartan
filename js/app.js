@@ -559,10 +559,21 @@ function formatSequentialStudentId(num) {
   return `AS-${String(num).padStart(3, '0')}`;
 }
 
+function getStudentStatusSortRank(status) {
+  const s = String(status || '').trim().toLowerCase();
+  if (s === 'aktif') return 0;
+  if (s === 'cuti') return 1;
+  if (s === 'nonaktif') return 2;
+  return 3;
+}
+
 function sortStudentsByIdAsc(list) {
   if (!Array.isArray(list) || list.length <= 1) return false;
   const indexed = list.map((s, idx) => ({ s, idx }));
   indexed.sort((a, b) => {
+    const ra = getStudentStatusSortRank(a.s && a.s.status);
+    const rb = getStudentStatusSortRank(b.s && b.s.status);
+    if (ra !== rb) return ra - rb;
     const na = parseStudentIdNumber(a.s && a.s.id);
     const nb = parseStudentIdNumber(b.s && b.s.id);
     if (na !== nb) return na - nb;

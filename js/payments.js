@@ -67,7 +67,7 @@ function renderPayments() {
 
     return `
       <tr>
-        <td style="font-weight:700;color:#0284c7;">${p.id}</td>
+        <td style="font-weight:700;color:#0284c7;white-space:nowrap;">${p.id}</td>
         <td>
           <div style="font-weight:600;">${formatDateIndo(p.date)}</div>
           <div style="font-size:0.75rem;color:var(--slate-500);">Bulan: ${formatMonthLabel(p.month)}</div>
