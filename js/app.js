@@ -217,6 +217,9 @@ function initCoachLocalCache() {
       };
       appState.students = Array.isArray(parsed.students) ? parsed.students : [];
       normalizeStudentList(appState.students);
+      if (typeof sortStudentsByIdAsc === 'function') {
+        sortStudentsByIdAsc(appState.students);
+      }
       appState.attendance = Array.isArray(parsed.attendance) ? parsed.attendance : [];
     } else {
       appState.settings = {
@@ -268,10 +271,11 @@ function initStorage() {
         ? parsed.packages
         : JSON.parse(JSON.stringify(DEFAULT_STATE.packages));
       appState.students = Array.isArray(parsed.students) ? parsed.students : [];
-      const localNamesChanged = normalizeStudentList(appState.students);
       appState.payments = Array.isArray(parsed.payments) ? parsed.payments : [];
       appState.attendance = Array.isArray(parsed.attendance) ? parsed.attendance : [];
-      if (localNamesChanged) {
+      const localNamesChanged = normalizeStudentList(appState.students);
+      const localIdsChanged = resequenceStudentsAndReferences(appState);
+      if (localNamesChanged || localIdsChanged) {
         saveLocalOnlyState();
       }
     } else {
@@ -502,6 +506,145 @@ function formatIndonesianProperName(raw) {
   }).join(cleaned.includes(' / ') ? ' / ' : '/');
 }
 
+const SCHEDULE_DAYS = new Set(['senin', 'selasa', 'rabu', 'kamis', 'jumat', "jum'at", 'sabtu', 'minggu', 'ahad']);
+const SCHEDULE_LOWER_WORDS = new Set(['dan', 'atau', 'jam', 'pukul', 'sampai', 'ke', 'di', 'per', 'tiap']);
+const SCHEDULE_UPPER_WORDS = new Set(['wib', 'wita', 'wit']);
+
+/**
+ * Normalizes Indonesian day names and schedule strings (e.g. "senin & RABU 16.00" -> "Senin & Rabu 16.00").
+ */
+function formatIndonesianSchedule(raw) {
+  if (raw === null || raw === undefined) return '';
+  const cleaned = String(raw)
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/,([^\s\d])/g, ', $1')
+    .replace(/(\d)(wib|wita|wit)\b/gi, '$1 $2');
+  if (!cleaned) return '';
+
+  const parts = cleaned.split(/(\s+|[,&/+\-()])/);
+  let wordIdx = 0;
+  return parts.map(part => {
+    if (!part || /^(\s+|[,&/+\-()])$/.test(part)) return part;
+    const low = part.toLowerCase();
+
+    if (/^\d/.test(part)) {
+      return part.replace(/(wib|wita|wit)$/i, m => m.toUpperCase());
+    }
+
+    const currentWordIdx = wordIdx++;
+    if (SCHEDULE_UPPER_WORDS.has(low)) {
+      return low.toUpperCase();
+    }
+    if (low === 's.d' || low === 's.d.') {
+      return low;
+    }
+    if (SCHEDULE_DAYS.has(low)) {
+      return low.charAt(0).toUpperCase() + low.slice(1);
+    }
+    if (currentWordIdx > 0 && SCHEDULE_LOWER_WORDS.has(low)) {
+      return low;
+    }
+    return low.charAt(0).toUpperCase() + low.slice(1);
+  }).join('');
+}
+
+function parseStudentIdNumber(id) {
+  const str = String(id || '').trim();
+  const match = /^(?:AS-?)?(\d+)$/i.exec(str);
+  return match ? parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER;
+}
+
+function formatSequentialStudentId(num) {
+  return `AS-${String(num).padStart(3, '0')}`;
+}
+
+function sortStudentsByIdAsc(list) {
+  if (!Array.isArray(list) || list.length <= 1) return false;
+  const indexed = list.map((s, idx) => ({ s, idx }));
+  indexed.sort((a, b) => {
+    const na = parseStudentIdNumber(a.s && a.s.id);
+    const nb = parseStudentIdNumber(b.s && b.s.id);
+    if (na !== nb) return na - nb;
+    return a.idx - b.idx;
+  });
+  let changed = false;
+  for (let i = 0; i < indexed.length; i++) {
+    if (list[i] !== indexed[i].s) {
+      changed = true;
+    }
+    list[i] = indexed[i].s;
+  }
+  return changed;
+}
+
+/**
+ * Sorts students by numeric ID and renumbers sequentially (AS-001..AS-N),
+ * remapping payments.studentId and attendance[].records keys safely without collisions.
+ */
+function resequenceStudentsAndReferences(stateObj) {
+  if (!stateObj || !Array.isArray(stateObj.students)) return false;
+  const students = stateObj.students;
+  let changed = sortStudentsByIdAsc(students);
+
+  const idMap = {};
+  const newIds = new Set();
+  let idRenumbered = false;
+
+  students.forEach((student, idx) => {
+    if (!student || typeof student !== 'object') return;
+    const oldId = String(student.id || '').trim();
+    const newId = formatSequentialStudentId(idx + 1);
+    newIds.add(newId);
+    if (oldId && !Object.prototype.hasOwnProperty.call(idMap, oldId)) {
+      idMap[oldId] = newId;
+    }
+    if (student.id !== newId) {
+      student.id = newId;
+      idRenumbered = true;
+      changed = true;
+    }
+  });
+
+  if (!idRenumbered) return changed;
+
+  if (Array.isArray(stateObj.payments)) {
+    stateObj.payments.forEach(p => {
+      if (!p || typeof p !== 'object') return;
+      const pid = String(p.studentId || '').trim();
+      if (!pid) return;
+      if (Object.prototype.hasOwnProperty.call(idMap, pid)) {
+        if (p.studentId !== idMap[pid]) {
+          p.studentId = idMap[pid];
+          changed = true;
+        }
+      } else if (newIds.has(pid)) {
+        // Prevent orphaned payments from deleted students from colliding with reassigned IDs
+        p.studentId = `${pid} (Arsip)`;
+        changed = true;
+      }
+    });
+  }
+
+  if (Array.isArray(stateObj.attendance)) {
+    stateObj.attendance.forEach(session => {
+      if (!session || !session.records || typeof session.records !== 'object') return;
+      const nextRecords = {};
+      Object.entries(session.records).forEach(([recKey, recVal]) => {
+        if (Object.prototype.hasOwnProperty.call(idMap, recKey)) {
+          nextRecords[idMap[recKey]] = recVal;
+        } else if (!newIds.has(recKey)) {
+          nextRecords[recKey] = recVal;
+        }
+      });
+      session.records = nextRecords;
+      changed = true;
+    });
+  }
+
+  return changed;
+}
+
 function normalizeStudentList(list) {
   if (!Array.isArray(list)) return false;
   let changed = false;
@@ -518,6 +661,13 @@ function normalizeStudentList(list) {
       const nextParent = student.parent.trim() ? formatIndonesianProperName(student.parent) : '';
       if (nextParent !== student.parent) {
         student.parent = nextParent;
+        changed = true;
+      }
+    }
+    if (typeof student.schedule === 'string') {
+      const nextSchedule = student.schedule.trim() ? formatIndonesianSchedule(student.schedule) : '';
+      if (nextSchedule !== student.schedule) {
+        student.schedule = nextSchedule;
         changed = true;
       }
     }

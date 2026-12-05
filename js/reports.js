@@ -81,6 +81,7 @@ function renderDashboardBillingTable(activeStudents, monthPayments) {
     const isPaid = !!payment;
     const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
     const displayParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '-';
+    const displaySchedule = s.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(s.schedule) : s.schedule) : '-';
 
     return `
       <tr>
@@ -92,7 +93,7 @@ function renderDashboardBillingTable(activeStudents, monthPayments) {
         <td>
           <span class="badge badge-package">${s.pkg}</span>
         </td>
-        <td>${s.schedule || '-'}</td>
+        <td>${displaySchedule}</td>
         <td style="font-weight:700;color:var(--navy-900);">${formatRupiah(s.fee)}</td>
         <td>
           <span class="badge ${isPaid ? 'badge-paid' : 'badge-unpaid'}">
@@ -322,7 +323,8 @@ function exportStudentsCSV() {
   appState.students.forEach(s => {
     const stuName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
     const stuParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '';
-    csv += `"${s.id}","${stuName}","${s.gender || ''}","${s.age || ''}","${stuParent}","${s.phone || ''}","${s.pkg}","${s.schedule || ''}",${s.fee},"${s.status}","${(s.notes || '').replace(/"/g, '""')}"\n`;
+    const stuSchedule = s.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(s.schedule) : s.schedule) : '';
+    csv += `"${s.id}","${stuName}","${s.gender || ''}","${s.age || ''}","${stuParent}","${s.phone || ''}","${s.pkg}","${stuSchedule}",${s.fee},"${s.status}","${(s.notes || '').replace(/"/g, '""')}"\n`;
   });
   downloadCSV(csv, `Data_Murid_Aqua_Spartan_${new Date().toISOString().slice(0, 10)}.csv`);
   showToast("Data Murid berhasil diexport ke CSV!", "success");

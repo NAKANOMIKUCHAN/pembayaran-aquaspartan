@@ -3146,7 +3146,7 @@ body.coach-checkin-pending .main-wrapper {
             </div>
             <div class="form-group">
               <label class="form-label">Jadwal Latihan</label>
-              <input type="text" id="input-student-schedule" class="input-control" placeholder="Contoh: Selasa & Kamis 16.00" />
+              <input type="text" id="input-student-schedule" class="input-control" placeholder="Contoh: Selasa & Kamis 16.00" onblur="if(typeof formatIndonesianSchedule==='function')this.value=formatIndonesianSchedule(this.value)" />
             </div>
             <div class="form-group">
               <label class="form-label">Tarif SPP Bulanan (Rp) *</label>
@@ -4156,9 +4156,12 @@ function applyRemoteFirebaseData(remote) {
       id: s.id,
       name: typeof formatIndonesianProperName === "function" ? formatIndonesianProperName(s.name) : s.name,
       pkg: s.pkg,
-      schedule: s.schedule,
+      schedule: typeof formatIndonesianSchedule === "function" ? formatIndonesianSchedule(s.schedule) : s.schedule,
       status: s.status
     }));
+    if (typeof sortStudentsByIdAsc === "function") {
+      sortStudentsByIdAsc(appState.students);
+    }
     appState.attendance = normalizeArray(remote.attendance, []).map(item => ({
       date: item.date || "",
       session: item.session || "Sore 16.00",
@@ -4203,9 +4206,6 @@ function applyRemoteFirebaseData(remote) {
     appState.packages = JSON.parse(JSON.stringify(defaultPackages));
   }
   appState.students = normalizeArray(remote.students, []);
-  const shouldSyncNormalizedNames = typeof normalizeStudentList === "function"
-    ? normalizeStudentList(appState.students)
-    : false;
   appState.payments = normalizeArray(remote.payments, []);
   appState.attendance = normalizeArray(remote.attendance, []).map(item => ({
     date: item.date || "",
@@ -4213,6 +4213,12 @@ function applyRemoteFirebaseData(remote) {
     coach: item.coach || "",
     records: (item.records && typeof item.records === "object") ? item.records : {}
   }));
+  const shouldSyncNormalizedNames = typeof normalizeStudentList === "function"
+    ? normalizeStudentList(appState.students)
+    : false;
+  const shouldSyncResequencedIds = typeof resequenceStudentsAndReferences === "function"
+    ? resequenceStudentsAndReferences(appState)
+    : false;
 
   syncMeta.hasLoadedRemote = true;
   try { localStorage.setItem("AQUA_SPARTAN_CLOUD_JOINED", "1"); } catch (e) {}
@@ -4227,7 +4233,7 @@ function applyRemoteFirebaseData(remote) {
     const isEditingSettings = activeEl && activeEl.closest && activeEl.closest("#tab-settings");
     renderAllViews({ skipSettingsInputs: !!isEditingSettings });
   }
-  if ((shouldSyncRestoredPool || shouldSyncNormalizedNames) && typeof pushStateToFirebase === "function") {
+  if ((shouldSyncRestoredPool || shouldSyncNormalizedNames || shouldSyncResequencedIds) && typeof pushStateToFirebase === "function") {
     setTimeout(() => {
       if (typeof isAdminRole === "function" && isAdminRole()) {
         pushStateToFirebase();
@@ -6092,6 +6098,9 @@ function initCoachLocalCache() {
       };
       appState.students = Array.isArray(parsed.students) ? parsed.students : [];
       normalizeStudentList(appState.students);
+      if (typeof sortStudentsByIdAsc === 'function') {
+        sortStudentsByIdAsc(appState.students);
+      }
       appState.attendance = Array.isArray(parsed.attendance) ? parsed.attendance : [];
     } else {
       appState.settings = {
@@ -6143,10 +6152,11 @@ function initStorage() {
         ? parsed.packages
         : JSON.parse(JSON.stringify(DEFAULT_STATE.packages));
       appState.students = Array.isArray(parsed.students) ? parsed.students : [];
-      const localNamesChanged = normalizeStudentList(appState.students);
       appState.payments = Array.isArray(parsed.payments) ? parsed.payments : [];
       appState.attendance = Array.isArray(parsed.attendance) ? parsed.attendance : [];
-      if (localNamesChanged) {
+      const localNamesChanged = normalizeStudentList(appState.students);
+      const localIdsChanged = resequenceStudentsAndReferences(appState);
+      if (localNamesChanged || localIdsChanged) {
         saveLocalOnlyState();
       }
     } else {
@@ -6377,6 +6387,145 @@ function formatIndonesianProperName(raw) {
   }).join(cleaned.includes(' / ') ? ' / ' : '/');
 }
 
+const SCHEDULE_DAYS = new Set(['senin', 'selasa', 'rabu', 'kamis', 'jumat', "jum'at", 'sabtu', 'minggu', 'ahad']);
+const SCHEDULE_LOWER_WORDS = new Set(['dan', 'atau', 'jam', 'pukul', 'sampai', 'ke', 'di', 'per', 'tiap']);
+const SCHEDULE_UPPER_WORDS = new Set(['wib', 'wita', 'wit']);
+
+/**
+ * Normalizes Indonesian day names and schedule strings (e.g. "senin & RABU 16.00" -> "Senin & Rabu 16.00").
+ */
+function formatIndonesianSchedule(raw) {
+  if (raw === null || raw === undefined) return '';
+  const cleaned = String(raw)
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/,([^\s\d])/g, ', $1')
+    .replace(/(\d)(wib|wita|wit)\b/gi, '$1 $2');
+  if (!cleaned) return '';
+
+  const parts = cleaned.split(/(\s+|[,&/+\-()])/);
+  let wordIdx = 0;
+  return parts.map(part => {
+    if (!part || /^(\s+|[,&/+\-()])$/.test(part)) return part;
+    const low = part.toLowerCase();
+
+    if (/^\d/.test(part)) {
+      return part.replace(/(wib|wita|wit)$/i, m => m.toUpperCase());
+    }
+
+    const currentWordIdx = wordIdx++;
+    if (SCHEDULE_UPPER_WORDS.has(low)) {
+      return low.toUpperCase();
+    }
+    if (low === 's.d' || low === 's.d.') {
+      return low;
+    }
+    if (SCHEDULE_DAYS.has(low)) {
+      return low.charAt(0).toUpperCase() + low.slice(1);
+    }
+    if (currentWordIdx > 0 && SCHEDULE_LOWER_WORDS.has(low)) {
+      return low;
+    }
+    return low.charAt(0).toUpperCase() + low.slice(1);
+  }).join('');
+}
+
+function parseStudentIdNumber(id) {
+  const str = String(id || '').trim();
+  const match = /^(?:AS-?)?(\d+)$/i.exec(str);
+  return match ? parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER;
+}
+
+function formatSequentialStudentId(num) {
+  return `AS-${String(num).padStart(3, '0')}`;
+}
+
+function sortStudentsByIdAsc(list) {
+  if (!Array.isArray(list) || list.length <= 1) return false;
+  const indexed = list.map((s, idx) => ({ s, idx }));
+  indexed.sort((a, b) => {
+    const na = parseStudentIdNumber(a.s && a.s.id);
+    const nb = parseStudentIdNumber(b.s && b.s.id);
+    if (na !== nb) return na - nb;
+    return a.idx - b.idx;
+  });
+  let changed = false;
+  for (let i = 0; i < indexed.length; i++) {
+    if (list[i] !== indexed[i].s) {
+      changed = true;
+    }
+    list[i] = indexed[i].s;
+  }
+  return changed;
+}
+
+/**
+ * Sorts students by numeric ID and renumbers sequentially (AS-001..AS-N),
+ * remapping payments.studentId and attendance[].records keys safely without collisions.
+ */
+function resequenceStudentsAndReferences(stateObj) {
+  if (!stateObj || !Array.isArray(stateObj.students)) return false;
+  const students = stateObj.students;
+  let changed = sortStudentsByIdAsc(students);
+
+  const idMap = {};
+  const newIds = new Set();
+  let idRenumbered = false;
+
+  students.forEach((student, idx) => {
+    if (!student || typeof student !== 'object') return;
+    const oldId = String(student.id || '').trim();
+    const newId = formatSequentialStudentId(idx + 1);
+    newIds.add(newId);
+    if (oldId && !Object.prototype.hasOwnProperty.call(idMap, oldId)) {
+      idMap[oldId] = newId;
+    }
+    if (student.id !== newId) {
+      student.id = newId;
+      idRenumbered = true;
+      changed = true;
+    }
+  });
+
+  if (!idRenumbered) return changed;
+
+  if (Array.isArray(stateObj.payments)) {
+    stateObj.payments.forEach(p => {
+      if (!p || typeof p !== 'object') return;
+      const pid = String(p.studentId || '').trim();
+      if (!pid) return;
+      if (Object.prototype.hasOwnProperty.call(idMap, pid)) {
+        if (p.studentId !== idMap[pid]) {
+          p.studentId = idMap[pid];
+          changed = true;
+        }
+      } else if (newIds.has(pid)) {
+        // Prevent orphaned payments from deleted students from colliding with reassigned IDs
+        p.studentId = `${pid} (Arsip)`;
+        changed = true;
+      }
+    });
+  }
+
+  if (Array.isArray(stateObj.attendance)) {
+    stateObj.attendance.forEach(session => {
+      if (!session || !session.records || typeof session.records !== 'object') return;
+      const nextRecords = {};
+      Object.entries(session.records).forEach(([recKey, recVal]) => {
+        if (Object.prototype.hasOwnProperty.call(idMap, recKey)) {
+          nextRecords[idMap[recKey]] = recVal;
+        } else if (!newIds.has(recKey)) {
+          nextRecords[recKey] = recVal;
+        }
+      });
+      session.records = nextRecords;
+      changed = true;
+    });
+  }
+
+  return changed;
+}
+
 function normalizeStudentList(list) {
   if (!Array.isArray(list)) return false;
   let changed = false;
@@ -6393,6 +6542,13 @@ function normalizeStudentList(list) {
       const nextParent = student.parent.trim() ? formatIndonesianProperName(student.parent) : '';
       if (nextParent !== student.parent) {
         student.parent = nextParent;
+        changed = true;
+      }
+    }
+    if (typeof student.schedule === 'string') {
+      const nextSchedule = student.schedule.trim() ? formatIndonesianSchedule(student.schedule) : '';
+      if (nextSchedule !== student.schedule) {
+        student.schedule = nextSchedule;
         changed = true;
       }
     }
@@ -6607,6 +6763,7 @@ function renderStudents() {
   tbody.innerHTML = filtered.map((s, index) => {
     const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
     const displayParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '-';
+    const displaySchedule = s.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(s.schedule) : s.schedule) : 'Sesuai Jadwal';
     const initials = displayName.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase();
     const isPaid = isStudentPaidForMonth(s.id, appState.activeMonth);
 
@@ -6630,7 +6787,7 @@ function renderStudents() {
         </td>
         <td>
           <span class="badge badge-package">${s.pkg}</span>
-          <div style="font-size:0.75rem;color:var(--slate-500);margin-top:4px;">${s.schedule || 'Sesuai Jadwal'}</div>
+          <div style="font-size:0.75rem;color:var(--slate-500);margin-top:4px;">${displaySchedule}</div>
         </td>
         <td style="font-weight:700;color:var(--navy-900);">${formatRupiah(s.fee)}</td>
         <td>
@@ -6711,7 +6868,7 @@ function openEditStudentModal(studentId) {
   document.getElementById('input-student-parent').value = student.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent) : '';
   document.getElementById('input-student-phone').value = student.phone || '';
   document.getElementById('input-student-pkg').value = student.pkg;
-  document.getElementById('input-student-schedule').value = student.schedule || '';
+  document.getElementById('input-student-schedule').value = student.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(student.schedule) : student.schedule) : '';
   document.getElementById('input-student-fee').value = student.fee;
   document.getElementById('input-student-status').value = student.status || 'Aktif';
   document.getElementById('input-student-notes').value = student.notes || '';
@@ -6759,7 +6916,8 @@ function handleSaveStudent(event) {
   const parent = rawParent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(rawParent) : rawParent) : '';
   const phone = document.getElementById('input-student-phone').value.trim();
   const pkg = document.getElementById('input-student-pkg').value;
-  const schedule = document.getElementById('input-student-schedule').value.trim();
+  const rawSchedule = document.getElementById('input-student-schedule').value.trim();
+  const schedule = rawSchedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(rawSchedule) : rawSchedule) : '';
   const fee = parseInt(document.getElementById('input-student-fee').value, 10) || 0;
   const status = document.getElementById('input-student-status').value;
   const notes = document.getElementById('input-student-notes').value.trim();
@@ -6770,13 +6928,33 @@ function handleSaveStudent(event) {
   }
 
   if (editId) {
+    if (editId !== id && appState.students.some(s => s.id === id)) {
+      showToast(`ID Murid ${id} sudah digunakan! Harap ganti dengan ID lain.`, "error");
+      return;
+    }
     // Update existing student
     const idx = appState.students.findIndex(s => s.id === editId);
     if (idx !== -1) {
+      if (editId !== id) {
+        appState.payments.forEach(p => {
+          if (p && p.studentId === editId) p.studentId = id;
+        });
+        if (Array.isArray(appState.attendance)) {
+          appState.attendance.forEach(sess => {
+            if (sess && sess.records && Object.prototype.hasOwnProperty.call(sess.records, editId)) {
+              sess.records[id] = sess.records[editId];
+              delete sess.records[editId];
+            }
+          });
+        }
+      }
       appState.students[idx] = {
         ...appState.students[idx],
         id, name, gender, birthDate, age, parent, phone, pkg, schedule, fee, status, notes
       };
+      if (typeof resequenceStudentsAndReferences === 'function') {
+        resequenceStudentsAndReferences(appState);
+      }
       showToast(`Data murid ${name} berhasil diperbarui!`, "success");
     }
   } else {
@@ -6789,6 +6967,9 @@ function handleSaveStudent(event) {
     appState.students.push({
       id, name, gender, birthDate, age, parent, phone, pkg, schedule, fee, status, notes
     });
+    if (typeof resequenceStudentsAndReferences === 'function') {
+      resequenceStudentsAndReferences(appState);
+    }
     showToast(`Murid baru ${name} berhasil didaftarkan!`, "success");
   }
 
@@ -6797,18 +6978,39 @@ function handleSaveStudent(event) {
   renderStudents();
   renderDashboard();
   renderPayments();
+  if (typeof renderAttendance === 'function') renderAttendance();
+  if (typeof renderReports === 'function') renderReports();
 }
 
 function confirmDeleteStudent(studentId) {
   const student = appState.students.find(s => s.id === studentId);
   if (!student) return;
 
-  if (confirm(`Apakah Anda yakin ingin menghapus murid "${student.name}" (${student.id})?\nCatatan: Semua data riwayat pembayaran murid ini tetap tersimpan.`)) {
+  const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
+  if (confirm(`Apakah Anda yakin ingin menghapus murid "${displayName}" (${student.id})?\nCatatan: Semua data riwayat pembayaran murid ini tetap tersimpan dan nomor urut murid lain akan dirapikan otomatis.`)) {
+    appState.payments.forEach(p => {
+      if (p && p.studentId === studentId) {
+        p.studentId = `${student.id} • ${displayName} (Dihapus)`;
+      }
+    });
+    if (Array.isArray(appState.attendance)) {
+      appState.attendance.forEach(sess => {
+        if (sess && sess.records && Object.prototype.hasOwnProperty.call(sess.records, studentId)) {
+          delete sess.records[studentId];
+        }
+      });
+    }
     appState.students = appState.students.filter(s => s.id !== studentId);
+    if (typeof resequenceStudentsAndReferences === 'function') {
+      resequenceStudentsAndReferences(appState);
+    }
     saveState();
-    showToast(`Murid ${student.name} telah dihapus.`, "info");
+    showToast(`Murid ${displayName} telah dihapus & nomor urut dirapikan.`, "info");
     renderStudents();
     renderDashboard();
+    renderPayments();
+    if (typeof renderAttendance === 'function') renderAttendance();
+    if (typeof renderReports === 'function') renderReports();
   }
 }
 
@@ -7136,6 +7338,7 @@ function renderAttendance() {
   const canCancel = typeof isAdminRole === "function" ? isAdminRole() : true;
   container.innerHTML = activeStudents.map(s => {
     const displayName = typeof formatIndonesianProperName === "function" ? formatIndonesianProperName(s.name) : s.name;
+    const displaySchedule = s.schedule ? (typeof formatIndonesianSchedule === "function" ? formatIndonesianSchedule(s.schedule) : s.schedule) : '-';
     const currentStatus = normalizeAttendanceStatusLabel(sessionRecord.records[s.id]);
     const isMarked = currentStatus !== 'Belum Diabsen';
     const cardStateClass = currentStatus === 'Hadir'
@@ -7149,7 +7352,7 @@ function renderAttendance() {
             <span class="badge badge-package" style="font-size:0.7rem;">${s.pkg}</span>
           </div>
           <div style="font-size:1rem;font-weight:700;color:var(--navy-950);">${displayName}</div>
-          <div style="font-size:0.78rem;color:var(--slate-500);margin-top:2px;">Jadwal: ${s.schedule || '-'}</div>
+          <div style="font-size:0.78rem;color:var(--slate-500);margin-top:2px;">Jadwal: ${displaySchedule}</div>
         </div>
 
         <div style="margin-top:10px;">
@@ -7379,6 +7582,7 @@ function renderDashboardBillingTable(activeStudents, monthPayments) {
     const isPaid = !!payment;
     const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
     const displayParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '-';
+    const displaySchedule = s.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(s.schedule) : s.schedule) : '-';
 
     return `
       <tr>
@@ -7390,7 +7594,7 @@ function renderDashboardBillingTable(activeStudents, monthPayments) {
         <td>
           <span class="badge badge-package">${s.pkg}</span>
         </td>
-        <td>${s.schedule || '-'}</td>
+        <td>${displaySchedule}</td>
         <td style="font-weight:700;color:var(--navy-900);">${formatRupiah(s.fee)}</td>
         <td>
           <span class="badge ${isPaid ? 'badge-paid' : 'badge-unpaid'}">
@@ -7620,7 +7824,8 @@ function exportStudentsCSV() {
   appState.students.forEach(s => {
     const stuName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
     const stuParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '';
-    csv += `"${s.id}","${stuName}","${s.gender || ''}","${s.age || ''}","${stuParent}","${s.phone || ''}","${s.pkg}","${s.schedule || ''}",${s.fee},"${s.status}","${(s.notes || '').replace(/"/g, '""')}"\n`;
+    const stuSchedule = s.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(s.schedule) : s.schedule) : '';
+    csv += `"${s.id}","${stuName}","${s.gender || ''}","${s.age || ''}","${stuParent}","${s.phone || ''}","${s.pkg}","${stuSchedule}",${s.fee},"${s.status}","${(s.notes || '').replace(/"/g, '""')}"\n`;
   });
   downloadCSV(csv, `Data_Murid_Aqua_Spartan_${new Date().toISOString().slice(0, 10)}.csv`);
   showToast("Data Murid berhasil diexport ke CSV!", "success");
@@ -8294,13 +8499,14 @@ function openMemberCardModal(studentId) {
   const settings = appState.settings;
   const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
   const displayParent = student.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent) : '-';
+  const displaySchedule = student.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(student.schedule) : student.schedule) : 'Sesuai Jadwal Klub';
 
   document.getElementById('mc-club-name').textContent = settings.clubName.toUpperCase();
   document.getElementById('mc-id').textContent = student.id;
   document.getElementById('mc-name').textContent = displayName;
   document.getElementById('mc-pkg').textContent = student.pkg;
   document.getElementById('mc-parent').textContent = `${displayParent} (${student.phone || '-'})`;
-  document.getElementById('mc-schedule').textContent = student.schedule || 'Sesuai Jadwal Klub';
+  document.getElementById('mc-schedule').textContent = displaySchedule;
 
   const statusIdEl = document.getElementById('mc-status-id');
   if (statusIdEl) statusIdEl.textContent = student.id;
@@ -8392,6 +8598,7 @@ function downloadMemberCardPNG() {
 
     const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
     const displayParent = student.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent) : '-';
+    const displaySchedule = student.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(student.schedule) : student.schedule) : 'Sesuai Jadwal Klub';
 
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 34px sans-serif";
@@ -8407,7 +8614,7 @@ function downloadMemberCardPNG() {
       ["Usia & Gender", (student.age || '-') + " • " + (student.gender || '-')],
       ["Orang Tua / Wali", displayParent],
       ["Kontak Darurat / WA", student.phone || '-'],
-      ["Jadwal Latihan", student.schedule || 'Sesuai Jadwal Klub']
+      ["Jadwal Latihan", displaySchedule]
     ];
 
     let detY = 345;
@@ -8996,6 +9203,9 @@ function restoreDatabaseJSON(event) {
         appState = data;
         if (typeof normalizeStudentList === "function") {
           normalizeStudentList(appState.students);
+        }
+        if (typeof resequenceStudentsAndReferences === "function") {
+          resequenceStudentsAndReferences(appState);
         }
         saveState();
         renderSettings();

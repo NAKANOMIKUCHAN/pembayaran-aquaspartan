@@ -60,6 +60,7 @@ function renderAttendance() {
   const canCancel = typeof isAdminRole === "function" ? isAdminRole() : true;
   container.innerHTML = activeStudents.map(s => {
     const displayName = typeof formatIndonesianProperName === "function" ? formatIndonesianProperName(s.name) : s.name;
+    const displaySchedule = s.schedule ? (typeof formatIndonesianSchedule === "function" ? formatIndonesianSchedule(s.schedule) : s.schedule) : '-';
     const currentStatus = normalizeAttendanceStatusLabel(sessionRecord.records[s.id]);
     const isMarked = currentStatus !== 'Belum Diabsen';
     const cardStateClass = currentStatus === 'Hadir'
@@ -73,7 +74,7 @@ function renderAttendance() {
             <span class="badge badge-package" style="font-size:0.7rem;">${s.pkg}</span>
           </div>
           <div style="font-size:1rem;font-weight:700;color:var(--navy-950);">${displayName}</div>
-          <div style="font-size:0.78rem;color:var(--slate-500);margin-top:2px;">Jadwal: ${s.schedule || '-'}</div>
+          <div style="font-size:0.78rem;color:var(--slate-500);margin-top:2px;">Jadwal: ${displaySchedule}</div>
         </div>
 
         <div style="margin-top:10px;">

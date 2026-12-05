@@ -623,13 +623,14 @@ function openMemberCardModal(studentId) {
   const settings = appState.settings;
   const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
   const displayParent = student.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent) : '-';
+  const displaySchedule = student.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(student.schedule) : student.schedule) : 'Sesuai Jadwal Klub';
 
   document.getElementById('mc-club-name').textContent = settings.clubName.toUpperCase();
   document.getElementById('mc-id').textContent = student.id;
   document.getElementById('mc-name').textContent = displayName;
   document.getElementById('mc-pkg').textContent = student.pkg;
   document.getElementById('mc-parent').textContent = `${displayParent} (${student.phone || '-'})`;
-  document.getElementById('mc-schedule').textContent = student.schedule || 'Sesuai Jadwal Klub';
+  document.getElementById('mc-schedule').textContent = displaySchedule;
 
   const statusIdEl = document.getElementById('mc-status-id');
   if (statusIdEl) statusIdEl.textContent = student.id;
@@ -721,6 +722,7 @@ function downloadMemberCardPNG() {
 
     const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
     const displayParent = student.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent) : '-';
+    const displaySchedule = student.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(student.schedule) : student.schedule) : 'Sesuai Jadwal Klub';
 
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 34px sans-serif";
@@ -736,7 +738,7 @@ function downloadMemberCardPNG() {
       ["Usia & Gender", (student.age || '-') + " • " + (student.gender || '-')],
       ["Orang Tua / Wali", displayParent],
       ["Kontak Darurat / WA", student.phone || '-'],
-      ["Jadwal Latihan", student.schedule || 'Sesuai Jadwal Klub']
+      ["Jadwal Latihan", displaySchedule]
     ];
 
     let detY = 345;

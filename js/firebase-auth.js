@@ -701,9 +701,12 @@ function applyRemoteFirebaseData(remote) {
       id: s.id,
       name: typeof formatIndonesianProperName === "function" ? formatIndonesianProperName(s.name) : s.name,
       pkg: s.pkg,
-      schedule: s.schedule,
+      schedule: typeof formatIndonesianSchedule === "function" ? formatIndonesianSchedule(s.schedule) : s.schedule,
       status: s.status
     }));
+    if (typeof sortStudentsByIdAsc === "function") {
+      sortStudentsByIdAsc(appState.students);
+    }
     appState.attendance = normalizeArray(remote.attendance, []).map(item => ({
       date: item.date || "",
       session: item.session || "Sore 16.00",
@@ -748,9 +751,6 @@ function applyRemoteFirebaseData(remote) {
     appState.packages = JSON.parse(JSON.stringify(defaultPackages));
   }
   appState.students = normalizeArray(remote.students, []);
-  const shouldSyncNormalizedNames = typeof normalizeStudentList === "function"
-    ? normalizeStudentList(appState.students)
-    : false;
   appState.payments = normalizeArray(remote.payments, []);
   appState.attendance = normalizeArray(remote.attendance, []).map(item => ({
     date: item.date || "",
@@ -758,6 +758,12 @@ function applyRemoteFirebaseData(remote) {
     coach: item.coach || "",
     records: (item.records && typeof item.records === "object") ? item.records : {}
   }));
+  const shouldSyncNormalizedNames = typeof normalizeStudentList === "function"
+    ? normalizeStudentList(appState.students)
+    : false;
+  const shouldSyncResequencedIds = typeof resequenceStudentsAndReferences === "function"
+    ? resequenceStudentsAndReferences(appState)
+    : false;
 
   syncMeta.hasLoadedRemote = true;
   try { localStorage.setItem("AQUA_SPARTAN_CLOUD_JOINED", "1"); } catch (e) {}
@@ -772,7 +778,7 @@ function applyRemoteFirebaseData(remote) {
     const isEditingSettings = activeEl && activeEl.closest && activeEl.closest("#tab-settings");
     renderAllViews({ skipSettingsInputs: !!isEditingSettings });
   }
-  if ((shouldSyncRestoredPool || shouldSyncNormalizedNames) && typeof pushStateToFirebase === "function") {
+  if ((shouldSyncRestoredPool || shouldSyncNormalizedNames || shouldSyncResequencedIds) && typeof pushStateToFirebase === "function") {
     setTimeout(() => {
       if (typeof isAdminRole === "function" && isAdminRole()) {
         pushStateToFirebase();

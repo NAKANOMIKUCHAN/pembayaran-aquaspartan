@@ -427,6 +427,9 @@ function restoreDatabaseJSON(event) {
         if (typeof normalizeStudentList === "function") {
           normalizeStudentList(appState.students);
         }
+        if (typeof resequenceStudentsAndReferences === "function") {
+          resequenceStudentsAndReferences(appState);
+        }
         saveState();
         renderSettings();
         renderDashboard();

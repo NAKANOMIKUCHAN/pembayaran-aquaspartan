@@ -44,6 +44,7 @@ function renderStudents() {
   tbody.innerHTML = filtered.map((s, index) => {
     const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
     const displayParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '-';
+    const displaySchedule = s.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(s.schedule) : s.schedule) : 'Sesuai Jadwal';
     const initials = displayName.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase();
     const isPaid = isStudentPaidForMonth(s.id, appState.activeMonth);
 
@@ -67,7 +68,7 @@ function renderStudents() {
         </td>
         <td>
           <span class="badge badge-package">${s.pkg}</span>
-          <div style="font-size:0.75rem;color:var(--slate-500);margin-top:4px;">${s.schedule || 'Sesuai Jadwal'}</div>
+          <div style="font-size:0.75rem;color:var(--slate-500);margin-top:4px;">${displaySchedule}</div>
         </td>
         <td style="font-weight:700;color:var(--navy-900);">${formatRupiah(s.fee)}</td>
         <td>
@@ -148,7 +149,7 @@ function openEditStudentModal(studentId) {
   document.getElementById('input-student-parent').value = student.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent) : '';
   document.getElementById('input-student-phone').value = student.phone || '';
   document.getElementById('input-student-pkg').value = student.pkg;
-  document.getElementById('input-student-schedule').value = student.schedule || '';
+  document.getElementById('input-student-schedule').value = student.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(student.schedule) : student.schedule) : '';
   document.getElementById('input-student-fee').value = student.fee;
   document.getElementById('input-student-status').value = student.status || 'Aktif';
   document.getElementById('input-student-notes').value = student.notes || '';
@@ -196,7 +197,8 @@ function handleSaveStudent(event) {
   const parent = rawParent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(rawParent) : rawParent) : '';
   const phone = document.getElementById('input-student-phone').value.trim();
   const pkg = document.getElementById('input-student-pkg').value;
-  const schedule = document.getElementById('input-student-schedule').value.trim();
+  const rawSchedule = document.getElementById('input-student-schedule').value.trim();
+  const schedule = rawSchedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(rawSchedule) : rawSchedule) : '';
   const fee = parseInt(document.getElementById('input-student-fee').value, 10) || 0;
   const status = document.getElementById('input-student-status').value;
   const notes = document.getElementById('input-student-notes').value.trim();
@@ -207,13 +209,33 @@ function handleSaveStudent(event) {
   }
 
   if (editId) {
+    if (editId !== id && appState.students.some(s => s.id === id)) {
+      showToast(`ID Murid ${id} sudah digunakan! Harap ganti dengan ID lain.`, "error");
+      return;
+    }
     // Update existing student
     const idx = appState.students.findIndex(s => s.id === editId);
     if (idx !== -1) {
+      if (editId !== id) {
+        appState.payments.forEach(p => {
+          if (p && p.studentId === editId) p.studentId = id;
+        });
+        if (Array.isArray(appState.attendance)) {
+          appState.attendance.forEach(sess => {
+            if (sess && sess.records && Object.prototype.hasOwnProperty.call(sess.records, editId)) {
+              sess.records[id] = sess.records[editId];
+              delete sess.records[editId];
+            }
+          });
+        }
+      }
       appState.students[idx] = {
         ...appState.students[idx],
         id, name, gender, birthDate, age, parent, phone, pkg, schedule, fee, status, notes
       };
+      if (typeof resequenceStudentsAndReferences === 'function') {
+        resequenceStudentsAndReferences(appState);
+      }
       showToast(`Data murid ${name} berhasil diperbarui!`, "success");
     }
   } else {
@@ -226,6 +248,9 @@ function handleSaveStudent(event) {
     appState.students.push({
       id, name, gender, birthDate, age, parent, phone, pkg, schedule, fee, status, notes
     });
+    if (typeof resequenceStudentsAndReferences === 'function') {
+      resequenceStudentsAndReferences(appState);
+    }
     showToast(`Murid baru ${name} berhasil didaftarkan!`, "success");
   }
 
@@ -234,17 +259,38 @@ function handleSaveStudent(event) {
   renderStudents();
   renderDashboard();
   renderPayments();
+  if (typeof renderAttendance === 'function') renderAttendance();
+  if (typeof renderReports === 'function') renderReports();
 }
 
 function confirmDeleteStudent(studentId) {
   const student = appState.students.find(s => s.id === studentId);
   if (!student) return;
 
-  if (confirm(`Apakah Anda yakin ingin menghapus murid "${student.name}" (${student.id})?\nCatatan: Semua data riwayat pembayaran murid ini tetap tersimpan.`)) {
+  const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
+  if (confirm(`Apakah Anda yakin ingin menghapus murid "${displayName}" (${student.id})?\nCatatan: Semua data riwayat pembayaran murid ini tetap tersimpan dan nomor urut murid lain akan dirapikan otomatis.`)) {
+    appState.payments.forEach(p => {
+      if (p && p.studentId === studentId) {
+        p.studentId = `${student.id} • ${displayName} (Dihapus)`;
+      }
+    });
+    if (Array.isArray(appState.attendance)) {
+      appState.attendance.forEach(sess => {
+        if (sess && sess.records && Object.prototype.hasOwnProperty.call(sess.records, studentId)) {
+          delete sess.records[studentId];
+        }
+      });
+    }
     appState.students = appState.students.filter(s => s.id !== studentId);
+    if (typeof resequenceStudentsAndReferences === 'function') {
+      resequenceStudentsAndReferences(appState);
+    }
     saveState();
-    showToast(`Murid ${student.name} telah dihapus.`, "info");
+    showToast(`Murid ${displayName} telah dihapus & nomor urut dirapikan.`, "info");
     renderStudents();
     renderDashboard();
+    renderPayments();
+    if (typeof renderAttendance === 'function') renderAttendance();
+    if (typeof renderReports === 'function') renderReports();
   }
 }
