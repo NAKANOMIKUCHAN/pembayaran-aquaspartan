@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=27" />
+  <link rel="stylesheet" href="css/app.css?v=29" />
 </head>
 <body class="auth-locked">
 
@@ -151,7 +151,17 @@
        ======================================================================== -->
   <nav class="app-nav no-print">
     <div class="nav-container">
-      <div class="nav-tabs">
+      <div class="mobile-nav-bar">
+        <div class="mobile-nav-current">
+          <span id="mobile-active-tab-icon" class="mobile-nav-current-icon">📊</span>
+          <span id="mobile-active-tab-label" class="mobile-nav-current-label">Dashboard</span>
+        </div>
+        <button type="button" id="mobile-nav-toggle-btn" class="mobile-nav-toggle admin-only" onclick="toggleMobileNavMenu()" aria-expanded="false" aria-controls="nav-tabs-menu">
+          <span class="hamburger-lines" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span>Menu</span>
+        </button>
+      </div>
+      <div id="nav-tabs-menu" class="nav-tabs">
         <button class="nav-tab-btn active admin-only" data-tab="dashboard" onclick="switchTab('dashboard')">
           <span class="tab-icon">📊</span>
           <span>Dashboard</span>
@@ -1450,18 +1460,18 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=27"></script>
-  <script src="js/signature-data.js?v=27"></script>
-  <script src="js/firebase-auth.js?v=27"></script>
-  <script src="js/coach-monitor.js?v=27"></script>
-  <script src="js/app.js?v=27"></script>
-  <script src="js/students.js?v=27"></script>
-  <script src="js/payments.js?v=27"></script>
-  <script src="js/attendance.js?v=27"></script>
-  <script src="js/reports.js?v=27"></script>
-  <script src="js/receipt-card.js?v=27"></script>
-  <script src="js/whatsapp.js?v=27"></script>
-  <script src="js/settings.js?v=27"></script>
+  <script src="js/logo-data.js?v=29"></script>
+  <script src="js/signature-data.js?v=29"></script>
+  <script src="js/firebase-auth.js?v=29"></script>
+  <script src="js/coach-monitor.js?v=29"></script>
+  <script src="js/app.js?v=29"></script>
+  <script src="js/students.js?v=29"></script>
+  <script src="js/payments.js?v=29"></script>
+  <script src="js/attendance.js?v=29"></script>
+  <script src="js/reports.js?v=29"></script>
+  <script src="js/receipt-card.js?v=29"></script>
+  <script src="js/whatsapp.js?v=29"></script>
+  <script src="js/settings.js?v=29"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

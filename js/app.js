@@ -722,6 +722,40 @@ function closeModal(modalId) {
 }
 
 // TAB NAVIGATION CONTROLLER
+function toggleMobileNavMenu() {
+  const menu = document.getElementById('nav-tabs-menu');
+  const toggleBtn = document.getElementById('mobile-nav-toggle-btn');
+  if (!menu) return;
+  const isOpen = menu.classList.toggle('mobile-open');
+  if (toggleBtn) {
+    toggleBtn.classList.toggle('is-open', isOpen);
+    toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  }
+}
+
+function closeMobileNavMenu() {
+  const menu = document.getElementById('nav-tabs-menu');
+  const toggleBtn = document.getElementById('mobile-nav-toggle-btn');
+  if (menu) menu.classList.remove('mobile-open');
+  if (toggleBtn) {
+    toggleBtn.classList.remove('is-open');
+    toggleBtn.setAttribute('aria-expanded', 'false');
+  }
+}
+
+function updateMobileNavLabel(tabId, targetBtn) {
+  const iconEl = document.getElementById('mobile-active-tab-icon');
+  const labelEl = document.getElementById('mobile-active-tab-label');
+  if (!iconEl && !labelEl) return;
+
+  const btn = targetBtn || document.querySelector(`.nav-tab-btn[data-tab="${tabId}"]`);
+  if (!btn) return;
+  const iconSpan = btn.querySelector('.tab-icon');
+  const textSpan = btn.querySelector('span:not(.tab-icon)');
+  if (iconEl && iconSpan) iconEl.textContent = iconSpan.textContent || '📊';
+  if (labelEl && textSpan) labelEl.textContent = textSpan.textContent || 'Menu';
+}
+
 function switchTab(tabId) {
   if (typeof isAdminRole === "function" && !isAdminRole() && tabId !== "attendance") {
     tabId = "attendance";
@@ -735,6 +769,8 @@ function switchTab(tabId) {
 
   if (targetPane) targetPane.classList.add('active');
   if (targetBtn) targetBtn.classList.add('active');
+  updateMobileNavLabel(tabId, targetBtn);
+  closeMobileNavMenu();
 
   // Trigger specific re-renders
   if (tabId === 'dashboard') renderDashboard();
@@ -824,6 +860,17 @@ window.addEventListener('DOMContentLoaded', () => {
     modal.addEventListener('click', (e) => {
       if (e.target === modal) closeModal(modal.id);
     });
+  });
+
+  // Close mobile hamburger menu when tapping outside or pressing Escape
+  document.addEventListener('click', (e) => {
+    const nav = document.querySelector('.app-nav');
+    if (nav && !nav.contains(e.target)) {
+      closeMobileNavMenu();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeMobileNavMenu();
   });
 
   // Clock
