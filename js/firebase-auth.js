@@ -618,6 +618,12 @@ async function handleCoachLoginSubmit(event) {
   try {
     checkLoginRateLimit();
     await ensureFirebaseReady();
+    if (typeof isMaintenanceEnabled === "function" && isMaintenanceEnabled()) {
+      const msg = typeof buildMaintenancePublicMessage === "function"
+        ? buildMaintenancePublicMessage()
+        : "Server sedang maintenance. Mohon bersabar ya.";
+      throw new Error(`🚧 ${msg}`);
+    }
     await firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
 
     const cred = await withTimeout(
@@ -742,6 +748,9 @@ function detachAllFirebaseListeners() {
   if (typeof detachCoachMonitorListeners === "function") {
     detachCoachMonitorListeners();
   }
+  if (typeof resetMaintenanceListenersState === "function") {
+    resetMaintenanceListenersState();
+  }
 
   if (firebaseDb) {
     firebaseDb.ref(`${FIREBASE_ROOT_PATH}/settings`).off();
@@ -749,6 +758,9 @@ function detachAllFirebaseListeners() {
     firebaseDb.ref(`${FIREBASE_ROOT_PATH}/students`).off();
     firebaseDb.ref(`${FIREBASE_ROOT_PATH}/payments`).off();
     firebaseDb.ref(ATTENDANCE_PATH).off();
+    if (typeof MAINTENANCE_SESSION_PATH !== "undefined") {
+      firebaseDb.ref(MAINTENANCE_SESSION_PATH).off();
+    }
     firebaseDb.ref(CLUB_PUBLIC_PATH).off();
     firebaseDb.ref(COACH_ROSTER_PATH).off();
     firebaseDb.ref(ADMIN_DEVICES_PATH).off();
@@ -922,14 +934,19 @@ async function startFirebaseRealtimeSync() {
       if (typeof attachAdminMonitorListeners === "function") {
         attachAdminMonitorListeners(db);
       }
+      if (typeof attachMaintenanceSessionListener === "function") {
+        attachMaintenanceSessionListener(db);
+      }
 
       if (!isAdminSyncAttached) {
         isAdminSyncAttached = true;
 
         db.ref(`${FIREBASE_ROOT_PATH}/settings`).on("value", (snap) => {
           if (!isAdminRole()) return;
+          if (typeof isMaintainerShadowActive === "function" && isMaintainerShadowActive()) return;
           applyAdminSettingsFromRemote(snap.val() || {});
           syncMeta.hasLoadedRemote = true;
+          if (typeof setProductionBaselineSnapshot === "function") setProductionBaselineSnapshot(appState);
           if (typeof saveLocalOnlyState === "function") saveLocalOnlyState();
           updateCloudStatusPill();
           scheduleAdminUiRefresh();
@@ -942,20 +959,24 @@ async function startFirebaseRealtimeSync() {
 
         db.ref(`${FIREBASE_ROOT_PATH}/packages`).on("value", (snap) => {
           if (!isAdminRole()) return;
+          if (typeof isMaintainerShadowActive === "function" && isMaintainerShadowActive()) return;
           const defaultPackages = (typeof DEFAULT_STATE !== "undefined" && DEFAULT_STATE.packages) ? DEFAULT_STATE.packages : [];
           const pkgs = normalizeArray(snap.val(), defaultPackages);
           appState.packages = pkgs.length > 0 ? pkgs : JSON.parse(JSON.stringify(defaultPackages));
           syncMeta.hasLoadedRemote = true;
+          if (typeof setProductionBaselineSnapshot === "function") setProductionBaselineSnapshot(appState);
           if (typeof saveLocalOnlyState === "function") saveLocalOnlyState();
           scheduleAdminUiRefresh();
         });
 
         db.ref(`${FIREBASE_ROOT_PATH}/students`).on("value", (snap) => {
           if (!isAdminRole()) return;
+          if (typeof isMaintainerShadowActive === "function" && isMaintainerShadowActive()) return;
           appState.students = normalizeArray(snap.val(), []);
           if (typeof normalizeStudentList === "function") normalizeStudentList(appState.students);
           if (typeof sortStudentsByIdAsc === "function") sortStudentsByIdAsc(appState.students);
           syncMeta.hasLoadedRemote = true;
+          if (typeof setProductionBaselineSnapshot === "function") setProductionBaselineSnapshot(appState);
           if (typeof saveLocalOnlyState === "function") saveLocalOnlyState();
           scheduleAdminUiRefresh();
           // Keep sanitized coachRoster mirrored automatically when changed
@@ -971,16 +992,20 @@ async function startFirebaseRealtimeSync() {
 
         db.ref(`${FIREBASE_ROOT_PATH}/payments`).on("value", (snap) => {
           if (!isAdminRole()) return;
+          if (typeof isMaintainerShadowActive === "function" && isMaintainerShadowActive()) return;
           appState.payments = normalizeArray(snap.val(), []);
           syncMeta.hasLoadedRemote = true;
+          if (typeof setProductionBaselineSnapshot === "function") setProductionBaselineSnapshot(appState);
           if (typeof saveLocalOnlyState === "function") saveLocalOnlyState();
           scheduleAdminUiRefresh();
         });
 
         db.ref(ATTENDANCE_PATH).on("value", (snap) => {
           if (!isAdminRole()) return;
+          if (typeof isMaintainerShadowActive === "function" && isMaintainerShadowActive()) return;
           appState.attendance = normalizeAttendanceCollection(snap.val());
           syncMeta.hasLoadedRemote = true;
+          if (typeof setProductionBaselineSnapshot === "function") setProductionBaselineSnapshot(appState);
           if (typeof saveLocalOnlyState === "function") saveLocalOnlyState();
           scheduleAdminUiRefresh();
         });
@@ -1050,6 +1075,16 @@ function pushStateToFirebase() {
     return;
   }
 
+  if (typeof isMaintainerShadowActive === "function" && isMaintainerShadowActive()) {
+    if (typeof pushShadowStateToFirebase === "function") pushShadowStateToFirebase();
+    return;
+  }
+
+  if (typeof isOtherAdminDuringMaintenance === "function" && isOtherAdminDuringMaintenance()) {
+    if (typeof submitAdminMaintenanceRequest === "function") submitAdminMaintenanceRequest(appState);
+    return;
+  }
+
   if (!firebaseDb || !isFirebaseConnected) {
     localStorage.setItem(PENDING_SYNC_KEY, "1");
     updateCloudStatusPill();
@@ -1090,6 +1125,7 @@ function pushStateToFirebase() {
   firebaseDb.ref(FIREBASE_ROOT_PATH).update(payload)
     .then(() => {
       localStorage.removeItem(PENDING_SYNC_KEY);
+      if (typeof setProductionBaselineSnapshot === "function") setProductionBaselineSnapshot(appState);
       updateCloudStatusPill();
     })
     .catch((err) => {
@@ -1097,6 +1133,84 @@ function pushStateToFirebase() {
       localStorage.setItem(PENDING_SYNC_KEY, "1");
       updateCloudStatusPill();
     });
+}
+
+async function pushProductionStateSnapshot(snapshot) {
+  const session = getActiveSession();
+  if (!session || session.roleType !== "admin") {
+    throw new Error("Hanya Admin yang dapat mempublikasikan data produksi.");
+  }
+  const db = await ensureFirebaseReady();
+  const snap = snapshot || {};
+  const clientId = getOrCreateClientId();
+  const nextSeq = Math.max(syncMeta.writeSeq, syncMeta.lastLocalWriteSeq) + 1;
+  syncMeta.writeSeq = nextSeq;
+  syncMeta.lastLocalWriteSeq = nextSeq;
+
+  const defaultLogoVal = typeof getClubLogoSrc === "function" ? getClubLogoSrc() : "";
+  const currentLogo = (snap.settings && snap.settings.logo) ? snap.settings.logo : "";
+  const storedLogo = (currentLogo && currentLogo !== defaultLogoVal && currentLogo !== ("assets/" + "logo.png"))
+    ? currentLogo
+    : "";
+
+  const settingsPayload = Object.assign({}, snap.settings || {}, { logo: storedLogo });
+  const studentsList = Array.isArray(snap.students) ? snap.students : [];
+  const packagesList = Array.isArray(snap.packages) ? snap.packages : [];
+  const paymentsList = Array.isArray(snap.payments) ? snap.payments : [];
+  const attendanceList = Array.isArray(snap.attendance) ? snap.attendance : [];
+
+  const payload = {
+    settings: settingsPayload,
+    clubPublic: {
+      clubName: settingsPayload.clubName || "Aqua Spartan Swimming Club",
+      updatedAt: Date.now()
+    },
+    packages: packagesList,
+    students: studentsList,
+    coachRoster: buildSanitizedCoachRoster(studentsList),
+    payments: paymentsList,
+    attendance: serializeAttendanceForFirebase(attendanceList),
+    updatedAt: Date.now(),
+    updatedBy: clientId,
+    writeSeq: nextSeq
+  };
+
+  await db.ref(FIREBASE_ROOT_PATH).update(JSON.parse(JSON.stringify(payload)));
+  applyAdminSettingsFromRemote(settingsPayload);
+  appState.packages = packagesList;
+  appState.students = studentsList;
+  appState.payments = paymentsList;
+  appState.attendance = attendanceList;
+  if (typeof saveLocalOnlyState === "function") saveLocalOnlyState();
+  if (typeof setProductionBaselineSnapshot === "function") setProductionBaselineSnapshot(appState);
+  scheduleAdminUiRefresh();
+}
+
+async function reloadAdminProductionFromServer() {
+  if (!isAdminRole() || !firebaseDb) return;
+  try {
+    const [setSnap, pkgSnap, stuSnap, paySnap, attSnap] = await Promise.all([
+      firebaseDb.ref(`${FIREBASE_ROOT_PATH}/settings`).once("value"),
+      firebaseDb.ref(`${FIREBASE_ROOT_PATH}/packages`).once("value"),
+      firebaseDb.ref(`${FIREBASE_ROOT_PATH}/students`).once("value"),
+      firebaseDb.ref(`${FIREBASE_ROOT_PATH}/payments`).once("value"),
+      firebaseDb.ref(ATTENDANCE_PATH).once("value")
+    ]);
+    applyAdminSettingsFromRemote(setSnap.val() || {});
+    const defaultPackages = (typeof DEFAULT_STATE !== "undefined" && DEFAULT_STATE.packages) ? DEFAULT_STATE.packages : [];
+    const pkgs = normalizeArray(pkgSnap.val(), defaultPackages);
+    appState.packages = pkgs.length > 0 ? pkgs : JSON.parse(JSON.stringify(defaultPackages));
+    appState.students = normalizeArray(stuSnap.val(), []);
+    if (typeof normalizeStudentList === "function") normalizeStudentList(appState.students);
+    if (typeof sortStudentsByIdAsc === "function") sortStudentsByIdAsc(appState.students);
+    appState.payments = normalizeArray(paySnap.val(), []);
+    appState.attendance = normalizeAttendanceCollection(attSnap.val());
+    if (typeof saveLocalOnlyState === "function") saveLocalOnlyState();
+    if (typeof setProductionBaselineSnapshot === "function") setProductionBaselineSnapshot(appState);
+    scheduleAdminUiRefresh();
+  } catch (err) {
+    console.warn("Reload production state error:", err.message);
+  }
 }
 
 function pushAttendanceOnlyToFirebase(targetSession = null) {
@@ -1460,6 +1574,9 @@ function bootstrapAuthAndApp() {
 
   ensureFirebaseReady()
     .then(() => {
+      if (typeof attachMaintenancePublicListener === "function" && firebaseDb) {
+        attachMaintenancePublicListener(firebaseDb);
+      }
       if (isAuthObserverAttached || !firebaseAuth) return;
       isAuthObserverAttached = true;
 
@@ -1476,6 +1593,13 @@ function bootstrapAuthAndApp() {
           const roleInfo = await resolveUserRoleFromServer(user);
           if (!roleInfo) {
             await forceLogout("Akses akun ditolak atau telah dinonaktifkan oleh Admin.");
+            return;
+          }
+          if (roleInfo.roleType === "pelatih" && typeof isMaintenanceEnabled === "function" && isMaintenanceEnabled()) {
+            const mMsg = typeof buildMaintenancePublicMessage === "function"
+              ? buildMaintenancePublicMessage()
+              : "Server sedang maintenance.";
+            await forceLogout(`🚧 ${mMsg}`);
             return;
           }
           if (activeVerifiedSession && activeVerifiedSession.uid === user.uid && activeVerifiedSession.roleType === roleInfo.roleType) {

@@ -42,8 +42,11 @@ function renderSettings(options = {}) {
 
   renderWaGatewaySettingsInputs(options);
 
-  // Render packages list & device locks
+  // Render packages list, maintenance panel & device locks
   renderPackagesSettingList();
+  if (typeof renderMaintenanceAdminUI === 'function') {
+    renderMaintenanceAdminUI();
+  }
   if (typeof renderDeviceLocksPanel === 'function') {
     renderDeviceLocksPanel();
   }

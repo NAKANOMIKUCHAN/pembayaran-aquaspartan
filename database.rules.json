@@ -3,6 +3,14 @@
     ".read": false,
     ".write": false,
 
+    "aquaSpartanPublic": {
+      "maintenance": {
+        ".read": true,
+        ".write": "auth != null && root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true",
+        ".validate": "newData.hasChildren(['enabled']) && newData.child('enabled').isBoolean()"
+      }
+    },
+
     "aquaSpartanSecurity": {
       "admins": {
         ".read": "auth != null && root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true",
@@ -26,20 +34,20 @@
       ".write": "auth != null && root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true",
 
       "clubPublic": {
-        ".read": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true)",
+        ".read": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || (root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true && root.child('aquaSpartanPublic/maintenance/enabled').val() !== true))",
         ".write": "auth != null && root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true"
       },
 
       "coachRoster": {
-        ".read": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true)",
+        ".read": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || (root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true && root.child('aquaSpartanPublic/maintenance/enabled').val() !== true))",
         ".write": "auth != null && root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true"
       },
 
       "attendance": {
-        ".read": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true)",
+        ".read": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || (root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true && root.child('aquaSpartanPublic/maintenance/enabled').val() !== true))",
         ".write": "auth != null && root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true",
         "$sessionKey": {
-          ".write": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || (root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true && newData.exists() && newData.hasChildren(['date', 'session', 'coachUid', 'records']) && newData.child('coachUid').val() === auth.uid && newData.child('date').isString() && newData.child('date').val().matches(/^\\d{4}-\\d{2}-\\d{2}$/) && newData.child('session').isString()))",
+          ".write": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || (root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true && root.child('aquaSpartanPublic/maintenance/enabled').val() !== true && newData.exists() && newData.hasChildren(['date', 'session', 'coachUid', 'records']) && newData.child('coachUid').val() === auth.uid && newData.child('date').isString() && newData.child('date').val().matches(/^\\d{4}-\\d{2}-\\d{2}$/) && newData.child('session').isString()))",
           "records": {
             "$studentId": {
               ".validate": "newData.isString() && (newData.val() === 'Hadir' || newData.val() === 'Tidak Hadir' || newData.val() === 'Izin' || newData.val() === 'Sakit' || newData.val() === 'Alpa')"
@@ -49,8 +57,8 @@
       },
 
       "attendanceMeta": {
-        ".read": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true)",
-        ".write": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || (root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true && newData.hasChildren(['updatedAt', 'updatedBy']) && newData.child('updatedBy').val() === auth.uid))"
+        ".read": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || (root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true && root.child('aquaSpartanPublic/maintenance/enabled').val() !== true))",
+        ".write": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || (root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true && root.child('aquaSpartanPublic/maintenance/enabled').val() !== true && newData.hasChildren(['updatedAt', 'updatedBy']) && newData.child('updatedBy').val() === auth.uid))"
       },
 
       "adminDatabase": {
@@ -60,8 +68,8 @@
         "coachLogins": {
           "$date": {
             "$logId": {
-              ".read": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || (root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true && data.child('coachUid').val() === auth.uid))",
-              ".write": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || (root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true && newData.exists() && newData.hasChildren(['id', 'coachUid', 'coachName', 'loginDate']) && newData.child('coachUid').val() === auth.uid && newData.child('loginDate').val() === $date && (!data.exists() || data.child('coachUid').val() === auth.uid)))"
+              ".read": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || (root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true && root.child('aquaSpartanPublic/maintenance/enabled').val() !== true && data.child('coachUid').val() === auth.uid))",
+              ".write": "auth != null && (root.child('aquaSpartanSecurity/admins').child(auth.uid).child('active').val() === true || (root.child('aquaSpartanSecurity/coaches').child(auth.uid).child('active').val() === true && root.child('aquaSpartanPublic/maintenance/enabled').val() !== true && newData.exists() && newData.hasChildren(['id', 'coachUid', 'coachName', 'loginDate']) && newData.child('coachUid').val() === auth.uid && newData.child('loginDate').val() === $date && (!data.exists() || data.child('coachUid').val() === auth.uid)))"
             }
           }
         }
