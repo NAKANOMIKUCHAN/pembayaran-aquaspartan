@@ -292,7 +292,7 @@ function updateCloudStatusPill(stateOverride) {
   }
 
   if (isFirebaseConnected) {
-    textEl.textContent = "Cloud Terlindungi";
+    textEl.textContent = "Server Sedang Aktif";
     if (dotEl) {
       dotEl.style.background = "#10b981";
       dotEl.style.boxShadow = "0 0 8px #10b981";
