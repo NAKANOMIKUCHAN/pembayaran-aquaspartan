@@ -74,6 +74,7 @@ function updatePackageSelectOptions() {
     document.getElementById('filter-student-pkg')
   ];
 
+  const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
   selects.forEach(sel => {
     if (!sel) return;
     const isFilter = sel.id.startsWith('filter');
@@ -81,7 +82,7 @@ function updatePackageSelectOptions() {
 
     let html = isFilter ? '<option value="all">Semua Paket Les</option>' : '';
     html += appState.packages.map(p => {
-      return `<option value="${p.name}">${p.name} (${formatRupiah(p.fee)})</option>`;
+      return `<option value="${esc(p.name)}">${esc(p.name)} (${esc(formatRupiah(p.fee))})</option>`;
     }).join('');
 
     sel.innerHTML = html;
@@ -93,11 +94,12 @@ function renderPackagesSettingList() {
   const container = document.getElementById('settings-packages-container');
   if (!container) return;
 
+  const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
   container.innerHTML = appState.packages.map((p, idx) => {
     return `
       <div class="package-setting-row">
-        <input type="text" class="input-control pkg-name-input" value="${p.name}" onchange="updatePackageName(${idx}, this.value)" />
-        <input type="number" class="input-control pkg-fee-input" value="${p.fee}" onchange="updatePackageFee(${idx}, this.value)" />
+        <input type="text" class="input-control pkg-name-input" value="${esc(p.name)}" onchange="updatePackageName(${idx}, this.value)" />
+        <input type="number" class="input-control pkg-fee-input" value="${esc(p.fee)}" onchange="updatePackageFee(${idx}, this.value)" />
         <button class="btn btn-sm btn-danger-outline" onclick="removePackage(${idx})" title="Hapus Paket">✕</button>
       </div>
     `;
@@ -105,6 +107,7 @@ function renderPackagesSettingList() {
 }
 
 function updatePackageName(idx, newName) {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return;
   if (appState.packages[idx]) {
     appState.packages[idx].name = newName.trim();
     saveState();
@@ -113,6 +116,7 @@ function updatePackageName(idx, newName) {
 }
 
 function updatePackageFee(idx, newFee) {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return;
   if (appState.packages[idx]) {
     appState.packages[idx].fee = parseInt(newFee, 10) || 0;
     saveState();
@@ -121,6 +125,7 @@ function updatePackageFee(idx, newFee) {
 }
 
 function addNewPackageSetting() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return;
   const name = prompt("Masukkan nama paket baru (contoh: Master Dewasa):");
   if (!name || !name.trim()) return;
   const feeStr = prompt("Masukkan tarif SPP bulanan default (contoh: 450000):", "400000");
@@ -134,6 +139,7 @@ function addNewPackageSetting() {
 }
 
 function removePackage(idx) {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return;
   if (appState.packages.length <= 1) {
     showToast("Minimal harus ada 1 paket renang!", "error");
     return;
@@ -160,6 +166,7 @@ function parsePoolCoordinatesInput(raw) {
 
 function handleSaveSettings(event) {
   event.preventDefault();
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
 
   const poolCoordsRaw = (document.getElementById('set-pool-coords')?.value || '').trim();
   let poolLat = null;
@@ -199,6 +206,7 @@ function handleSaveSettings(event) {
 }
 
 function restoreOfficialPoolLocation() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return null;
   if (typeof restoreOfficialPoolDefaultsToObj === 'function') {
     restoreOfficialPoolDefaultsToObj(appState.settings);
   } else {
@@ -221,6 +229,7 @@ function restoreOfficialPoolLocation() {
 }
 
 function useCurrentGpsForPoolLocation() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return;
   if (!navigator.geolocation || typeof navigator.geolocation.getCurrentPosition !== 'function') {
     showToast("GPS tidak didukung oleh browser ini.", "error");
     return;
@@ -265,6 +274,7 @@ function useCurrentGpsForPoolLocation() {
 }
 
 async function geocodePoolFromAddressInput() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
   const addrInput = (document.getElementById('set-pool-address')?.value || '').trim();
   const poolName = (document.getElementById('set-pool-name')?.value || '').trim();
   const query = [poolName, addrInput].filter(Boolean).join(', ');
@@ -313,31 +323,30 @@ function renderWaGatewaySettingsInputs(options = {}) {
   const enabledEl = document.getElementById('set-wa-gw-enabled');
   const providerEl = document.getElementById('set-wa-gw-provider');
   const urlEl = document.getElementById('set-wa-gw-url');
-  const tokenEl = document.getElementById('set-wa-gw-token');
 
   if (enabledEl) enabledEl.checked = Boolean(cfg.enabled);
   if (providerEl) providerEl.value = cfg.provider || 'fonnte';
   if (urlEl) urlEl.value = cfg.url || '';
-  if (tokenEl) tokenEl.value = cfg.token || '';
 }
 
 async function handleSaveWaGatewaySettings(event) {
   if (event) event.preventDefault();
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
+
   const enabled = Boolean(document.getElementById('set-wa-gw-enabled')?.checked);
   const provider = document.getElementById('set-wa-gw-provider')?.value || 'fonnte';
-  const url = (document.getElementById('set-wa-gw-url')?.value || '').trim();
-  const token = (document.getElementById('set-wa-gw-token')?.value || '').trim();
+  const rawUrl = (document.getElementById('set-wa-gw-url')?.value || '').trim();
+  const safeUrl = typeof sanitizeSafeProxyEndpoint === 'function' ? sanitizeSafeProxyEndpoint(rawUrl) : rawUrl;
 
-  if (enabled && !url) {
-    showToast("Isi URL Endpoint WA Gateway terlebih dahulu jika ingin mengaktifkan kirim otomatis!", "error");
+  if (enabled && !safeUrl) {
+    showToast("Isi URL Backend Proxy WA Gateway yang valid (wajib HTTPS atau http://localhost)!", "error");
     return false;
   }
 
   const nextCfg = {
     enabled,
     provider,
-    url,
-    token,
+    url: safeUrl,
     updatedAt: Date.now()
   };
 
@@ -357,7 +366,7 @@ async function handleSaveWaGatewaySettings(event) {
     }
     showToast(
       enabled
-        ? "✅ Integrasi WhatsApp Gateway aktif! Klik Ringbell kini mengirim otomatis tanpa keluar web."
+        ? "✅ Proxy WA Gateway aman aktif! Token tetap tersembunyi di server."
         : "ℹ️ WA Gateway dinonaktifkan (menggunakan tautan WA langsung).",
       "success"
     );
@@ -370,22 +379,40 @@ async function handleSaveWaGatewaySettings(event) {
 
 // LOGO HANDLERS
 function handleCustomLogoUpload(event) {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return;
   const file = event.target.files[0];
   if (!file) return;
 
+  const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+  if (!allowedTypes.includes(file.type)) {
+    showToast("Format logo harus PNG, JPG, atau WEBP (SVG diblokir demi keamanan).", "error");
+    return;
+  }
+  if (file.size > 512 * 1024) {
+    showToast("Ukuran file logo maksimal 512 KB.", "error");
+    return;
+  }
+
   const reader = new FileReader();
   reader.onload = (e) => {
-    appState.settings.logo = e.target.result;
+    const resultUrl = String((e && e.target && e.target.result) || '');
+    const valid = typeof validateImageDataUrl === 'function' ? validateImageDataUrl(resultUrl) : resultUrl;
+    if (!valid) {
+      showToast("Data gambar logo tidak valid.", "error");
+      return;
+    }
+    appState.settings.logo = valid;
     saveState();
     applyClubSettingsUI();
     const preview = document.getElementById('settings-logo-preview');
-    if (preview) preview.src = e.target.result;
+    if (preview) preview.src = valid;
     showToast("Logo baru berhasil diupload!", "success");
   };
   reader.readAsDataURL(file);
 }
 
 function resetOfficialLogo() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return;
   if (confirm("Kembalikan logo ke Logo Resmi Aqua Spartan?")) {
     const defaultLogo = getClubLogoSrc();
     appState.settings.logo = defaultLogo;
@@ -399,6 +426,7 @@ function resetOfficialLogo() {
 
 // BACKUP & RESTORE JSON
 function backupDatabaseJSON() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return;
   const jsonStr = JSON.stringify(appState, null, 2);
   const blob = new Blob([jsonStr], { type: 'application/json' });
   const link = document.createElement("a");
@@ -412,18 +440,33 @@ function backupDatabaseJSON() {
 }
 
 function restoreDatabaseJSON(event) {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return;
   const file = event.target.files[0];
   if (!file) return;
+  if (file.size > 15 * 1024 * 1024) {
+    showToast("Ukuran file backup maksimal 15 MB.", "error");
+    return;
+  }
 
   const reader = new FileReader();
   reader.onload = (e) => {
     try {
-      const data = JSON.parse(e.target.result);
-      if (!data.students || !data.payments) {
+      const rawParsed = JSON.parse(e.target.result);
+      const data = typeof stripDangerousObjectKeys === 'function' ? stripDangerousObjectKeys(rawParsed) : rawParsed;
+      if (!data || typeof data !== 'object' || !Array.isArray(data.students) || !Array.isArray(data.payments)) {
         throw new Error("Format file JSON tidak sesuai skema database!");
       }
+      if (data.settings && typeof data.settings === 'object') {
+        data.settings.logo = getClubLogoSrc(data.settings.logo);
+      }
+      if (!Array.isArray(data.packages) || data.packages.length === 0) {
+        data.packages = JSON.parse(JSON.stringify(DEFAULT_STATE.packages));
+      }
+      if (!Array.isArray(data.attendance)) {
+        data.attendance = [];
+      }
       if (confirm("Perhatian: Memulihkan backup akan menimpa seluruh data yang ada saat ini.\nLanjutkan proses restore?")) {
-        appState = data;
+        appState = Object.assign({}, DEFAULT_STATE, data);
         if (typeof normalizeStudentList === "function") {
           normalizeStudentList(appState.students);
         }
@@ -447,6 +490,7 @@ function restoreDatabaseJSON(event) {
 }
 
 function resetToDefaultData() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return;
   const confirmation = prompt("⚠️ PERINGATAN: Ini akan menimpa seluruh data murid, pembayaran, & absensi (termasuk di Cloud Firebase) dengan contoh bawaan awal.\n\nKetik RESET untuk melanjutkan:");
   if (confirmation !== "RESET") {
     if (confirmation !== null) showToast("Reset dibatalkan.", "info");

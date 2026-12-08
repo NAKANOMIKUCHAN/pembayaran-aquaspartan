@@ -7,5 +7,15 @@ scratch/
 # Temp files
 *.tmp
 
+# Environment & Secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+wa-proxy/.env
+wa-proxy/.env.*
+!wa-proxy/.env.example
+*.pem
+*.key
+
 # Personal portfolio (exclude from Aqua Spartan repo)
 Portofolio Ghoits/

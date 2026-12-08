@@ -76,45 +76,48 @@ function renderDashboardBillingTable(activeStudents, monthPayments) {
     return;
   }
 
+  const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
   tbody.innerHTML = list.map(s => {
     const payment = monthPayments.find(p => p.studentId === s.id);
     const isPaid = !!payment;
     const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
     const displayParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '-';
     const displaySchedule = s.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(s.schedule) : s.schedule) : '-';
+    const escStudentId = esc(s.id);
+    const escPaymentId = payment ? esc(payment.id) : '';
 
     return `
       <tr>
-        <td style="font-weight:700;color:var(--navy-900);white-space:nowrap;">${s.id}</td>
+        <td style="font-weight:700;color:var(--navy-900);white-space:nowrap;">${escStudentId}</td>
         <td>
-          <div style="font-weight:700;color:var(--navy-950);">${displayName}</div>
-          <div style="font-size:0.75rem;color:var(--slate-500);">${displayParent} • ${s.phone || '-'}</div>
+          <div style="font-weight:700;color:var(--navy-950);">${esc(displayName)}</div>
+          <div style="font-size:0.75rem;color:var(--slate-500);">${esc(displayParent)} • ${esc(s.phone || '-')}</div>
         </td>
         <td>
-          <span class="badge badge-package">${s.pkg}</span>
+          <span class="badge badge-package">${esc(s.pkg)}</span>
         </td>
-        <td>${displaySchedule}</td>
-        <td style="font-weight:700;color:var(--navy-900);">${formatRupiah(s.fee)}</td>
+        <td>${esc(displaySchedule)}</td>
+        <td style="font-weight:700;color:var(--navy-900);">${esc(formatRupiah(s.fee))}</td>
         <td>
           <span class="badge ${isPaid ? 'badge-paid' : 'badge-unpaid'}">
             ${isPaid ? '✓ Lunas' : '✕ Belum Bayar'}
           </span>
-          ${isPaid ? `<div style="font-size:0.72rem;color:var(--slate-500);margin-top:2px;">${payment.id}</div>` : ''}
+          ${isPaid ? `<div style="font-size:0.72rem;color:var(--slate-500);margin-top:2px;">${escPaymentId}</div>` : ''}
         </td>
         <td>
           <div class="table-actions">
             ${isPaid ? `
-              <button class="btn btn-sm btn-outline" title="Cetak Kuitansi" onclick="openReceiptModal('${payment.id}')">
+              <button class="btn btn-sm btn-outline" title="Cetak Kuitansi" data-payment-id="${escPaymentId}" onclick="openReceiptModal(this.getAttribute('data-payment-id'))">
                 📄 Kuitansi
               </button>
-              <button class="btn btn-sm btn-whatsapp" title="Kirim Kuitansi PDF via WhatsApp" onclick="sendReceiptPdfToWhatsApp('${payment.id}')">
+              <button class="btn btn-sm btn-whatsapp" title="Kirim Kuitansi PDF via WhatsApp" data-payment-id="${escPaymentId}" onclick="sendReceiptPdfToWhatsApp(this.getAttribute('data-payment-id'))">
                 📄 Kirim PDF WA
               </button>
             ` : `
-              <button class="btn btn-sm btn-accent" title="Catat Pembayaran SPP" onclick="openPaymentForStudent('${s.id}')">
+              <button class="btn btn-sm btn-accent" title="Catat Pembayaran SPP" data-student-id="${escStudentId}" onclick="openPaymentForStudent(this.getAttribute('data-student-id'))">
                 💳 Bayar Sekarang
               </button>
-              <button class="btn btn-sm btn-whatsapp" title="Kirim Pengingat Tagihan SPP ke WA" onclick="sendWhatsAppReminder('${s.id}')">
+              <button class="btn btn-sm btn-whatsapp" title="Kirim Pengingat Tagihan SPP ke WA" data-student-id="${escStudentId}" onclick="sendWhatsAppReminder(this.getAttribute('data-student-id'))">
                 📲 Kirim Tagihan
               </button>
             `}
@@ -269,15 +272,16 @@ function renderPackageBreakdown() {
     pkgMap[s.pkg].totalFee += Number(s.fee) || 0;
   });
 
+  const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
   container.innerHTML = Object.entries(pkgMap).map(([name, data]) => {
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;margin-bottom:8px;">
         <div>
-          <div style="font-weight:700;color:var(--navy-950);">${name}</div>
-          <div style="font-size:0.78rem;color:var(--slate-500);">${data.count} Murid Aktif</div>
+          <div style="font-weight:700;color:var(--navy-950);">${esc(name)}</div>
+          <div style="font-size:0.78rem;color:var(--slate-500);">${esc(data.count)} Murid Aktif</div>
         </div>
         <div style="text-align:right;">
-          <div style="font-weight:800;color:#0284c7;">${formatRupiah(data.totalFee)}</div>
+          <div style="font-weight:800;color:#0284c7;">${esc(formatRupiah(data.totalFee))}</div>
           <div style="font-size:0.72rem;color:var(--slate-500);">/ bulan</div>
         </div>
       </div>
@@ -289,12 +293,13 @@ function renderMonthlyTransactionsTable() {
   const tbody = document.getElementById('report-monthly-tbody');
   if (!tbody) return;
 
+  const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
   const monthPayments = appState.payments.filter(p => p.month === appState.activeMonth);
   if (monthPayments.length === 0) {
     tbody.innerHTML = `
       <tr>
         <td colspan="6" style="text-align:center;padding:24px;color:var(--slate-500);">
-          Belum ada pemasukan yang tercatat di bulan ${formatMonthLabel(appState.activeMonth)}.
+          Belum ada pemasukan yang tercatat di bulan ${esc(formatMonthLabel(appState.activeMonth))}.
         </td>
       </tr>
     `;
@@ -307,41 +312,68 @@ function renderMonthlyTransactionsTable() {
     return `
       <tr>
         <td>${idx + 1}</td>
-        <td style="font-weight:700;color:#0284c7;">${p.id}</td>
-        <td>${formatDateIndo(p.date)}</td>
-        <td style="font-weight:600;">${stuName} (${p.studentId})</td>
-        <td>${p.method}</td>
-        <td style="font-weight:800;color:var(--emerald-600);">${formatRupiah(p.amount)}</td>
+        <td style="font-weight:700;color:#0284c7;">${esc(p.id)}</td>
+        <td>${esc(formatDateIndo(p.date))}</td>
+        <td style="font-weight:600;">${esc(stuName)} (${esc(p.studentId)})</td>
+        <td>${esc(p.method)}</td>
+        <td style="font-weight:800;color:var(--emerald-600);">${esc(formatRupiah(p.amount))}</td>
       </tr>
     `;
   }).join('');
 }
 
-// CSV EXPORT FUNCTIONS
+// CSV EXPORT FUNCTIONS (with formula-injection sanitization)
 function exportStudentsCSV() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
+  const csvCell = typeof sanitizeCsvCell === 'function' ? sanitizeCsvCell : (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
   let csv = "ID Murid,Nama Lengkap,Jenis Kelamin,Usia,Nama Orang Tua,No Telepon,Paket,Jadwal,Tarif SPP,Status,Catatan\n";
   appState.students.forEach(s => {
     const stuName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
     const stuParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '';
     const stuSchedule = s.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(s.schedule) : s.schedule) : '';
-    csv += `"${s.id}","${stuName}","${s.gender || ''}","${s.age || ''}","${stuParent}","${s.phone || ''}","${s.pkg}","${stuSchedule}",${s.fee},"${s.status}","${(s.notes || '').replace(/"/g, '""')}"\n`;
+    csv += [
+      csvCell(s.id),
+      csvCell(stuName),
+      csvCell(s.gender || ''),
+      csvCell(s.age || ''),
+      csvCell(stuParent),
+      csvCell(s.phone || ''),
+      csvCell(s.pkg),
+      csvCell(stuSchedule),
+      Number(s.fee) || 0,
+      csvCell(s.status),
+      csvCell(s.notes || '')
+    ].join(',') + "\n";
   });
   downloadCSV(csv, `Data_Murid_Aqua_Spartan_${new Date().toISOString().slice(0, 10)}.csv`);
   showToast("Data Murid berhasil diexport ke CSV!", "success");
 }
 
 function exportPaymentsCSV() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
+  const csvCell = typeof sanitizeCsvCell === 'function' ? sanitizeCsvCell : (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
   let csv = "No Kuitansi,ID Murid,Nama Murid,Bulan Tagihan,Tanggal Bayar,Nominal,Metode,Catatan\n";
   appState.payments.forEach(p => {
     const stu = appState.students.find(s => s.id === p.studentId);
     const stuName = stu ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(stu.name) : stu.name) : p.studentId;
-    csv += `"${p.id}","${p.studentId}","${stuName}","${p.month}","${p.date}",${p.amount},"${p.method}","${(p.note || '').replace(/"/g, '""')}"\n`;
+    csv += [
+      csvCell(p.id),
+      csvCell(p.studentId),
+      csvCell(stuName),
+      csvCell(p.month),
+      csvCell(p.date),
+      Number(p.amount) || 0,
+      csvCell(p.method),
+      csvCell(p.note || '')
+    ].join(',') + "\n";
   });
   downloadCSV(csv, `Data_Pembayaran_Aqua_Spartan_${new Date().toISOString().slice(0, 10)}.csv`);
   showToast("Data Pembayaran berhasil diexport ke CSV!", "success");
 }
 
 function exportMonthlyBillingCSV() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
+  const csvCell = typeof sanitizeCsvCell === 'function' ? sanitizeCsvCell : (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
   const activeStudents = appState.students.filter(s => s.status === 'Aktif');
   const monthPayments = appState.payments.filter(p => p.month === appState.activeMonth);
 
@@ -353,7 +385,18 @@ function exportMonthlyBillingCSV() {
     const isPaid = !!pay;
     const stuName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
     const stuParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '';
-    csv += `"${s.id}","${stuName}","${stuParent}","${s.phone || ''}","${s.pkg}",${s.fee},"${isPaid ? 'LUNAS' : 'BELUM BAYAR'}","${pay ? pay.id : '-'}","${pay ? pay.date : '-'}","${pay ? pay.method : '-'}"\n`;
+    csv += [
+      csvCell(s.id),
+      csvCell(stuName),
+      csvCell(stuParent),
+      csvCell(s.phone || ''),
+      csvCell(s.pkg),
+      Number(s.fee) || 0,
+      csvCell(isPaid ? 'LUNAS' : 'BELUM BAYAR'),
+      csvCell(pay ? pay.id : '-'),
+      csvCell(pay ? pay.date : '-'),
+      csvCell(pay ? pay.method : '-')
+    ].join(',') + "\n";
   });
 
   downloadCSV(csv, `Rekap_SPP_${appState.activeMonth}_Aqua_Spartan.csv`);

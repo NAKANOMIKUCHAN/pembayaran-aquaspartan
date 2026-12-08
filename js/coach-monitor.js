@@ -8,7 +8,7 @@
 let latestCoachLoginsByDate = {};
 let latestCoachContacts = {};
 let latestCoachNotifications = {};
-let latestWaGatewayConfig = { enabled: false, provider: "fonnte", url: "", token: "" };
+let latestWaGatewayConfig = { enabled: false, provider: "fonnte", url: "" };
 let latestDetectedLocation = null;
 let isAdminMonitorAttached = false;
 const resolvingPlaceLogIds = new Set();
@@ -24,11 +24,25 @@ function escapeMonitorHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+function sanitizeSafeProxyEndpoint(rawUrl) {
+  const clean = String(rawUrl || "").trim();
+  if (!clean) return "";
+  try {
+    const parsed = new URL(clean);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol === "https:") return parsed.href;
+    if (parsed.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) {
+      return parsed.href;
+    }
+  } catch (e) {}
+  return "";
+}
+
 function clearMonitorMemoryForLogout() {
   latestCoachLoginsByDate = {};
   latestCoachContacts = {};
   latestCoachNotifications = {};
-  latestWaGatewayConfig = { enabled: false, provider: "fonnte", url: "", token: "" };
+  latestWaGatewayConfig = { enabled: false, provider: "fonnte", url: "" };
   resolvingPlaceLogIds.clear();
 }
 
@@ -431,7 +445,7 @@ function evaluateCoachPoolPresence(log) {
 // =========================================================================
 // COACH LOGIN RECORD & GPS + PLACE TRACKING
 // =========================================================================
-function createCoachLoginRecord(coachName, coachPhone = "") {
+function createCoachLoginRecord(coachName, coachPhone = "", coachUid = "") {
   const now = new Date();
   const loginDate = getLocalTodaySafe();
   const loginTime = getLocalClockSafe();
@@ -441,10 +455,17 @@ function createCoachLoginRecord(coachName, coachPhone = "") {
   const devId = typeof getOrCreateDeviceId === "function" ? getOrCreateDeviceId() : `dev_${now.getTime()}`;
   const cleanName = String(coachName || "").trim() || "Pelatih Kolam";
   const cleanPhone = normalizePhoneDisplay(coachPhone);
+  const activeSession = typeof getActiveSession === "function" ? getActiveSession() : null;
+  const resolvedUid = String(coachUid || (activeSession && activeSession.uid) || "").trim();
 
   const cached = latestDetectedLocation;
+  const safeMap = (cached && cached.mapUrl && typeof sanitizeSafeMapUrl === "function")
+    ? sanitizeSafeMapUrl(cached.mapUrl)
+    : ((cached && cached.mapUrl) || "");
+
   return {
     id: `cl_${now.getTime()}_${devId.slice(0, 10)}`,
+    coachUid: resolvedUid,
     coachName: cleanName,
     coachSlug: toCoachSlug(cleanName),
     coachPhone: cleanPhone,
@@ -468,7 +489,7 @@ function createCoachLoginRecord(coachName, coachPhone = "") {
     latitude: (cached && cached.latitude !== undefined) ? cached.latitude : null,
     longitude: (cached && cached.longitude !== undefined) ? cached.longitude : null,
     accuracy: (cached && cached.accuracy !== undefined) ? cached.accuracy : null,
-    mapUrl: (cached && cached.mapUrl) || ""
+    mapUrl: safeMap
   };
 }
 
@@ -528,8 +549,12 @@ async function pushCoachLoginLogEntry(entry) {
   try {
     const db = (typeof firebaseDb !== "undefined" && firebaseDb) ? firebaseDb : await ensureFirebaseReady();
     if (!db || !isFirebaseConnected) return false;
+    const activeSession = typeof getActiveSession === "function" ? getActiveSession() : null;
+    if (!entry.coachUid && activeSession && activeSession.uid) {
+      entry.coachUid = activeSession.uid;
+    }
     await db.ref(`${COACH_LOGINS_PATH}/${entry.loginDate}/${entry.id}`).update(entry);
-    if (entry.coachPhone) {
+    if (entry.coachPhone && typeof isAdminRole === "function" && isAdminRole()) {
       const slug = entry.coachSlug || toCoachSlug(entry.coachName);
       db.ref(`${COACH_CONTACTS_PATH}/${slug}`).update({
         coachName: entry.coachName,
@@ -571,6 +596,9 @@ function updateCoachLogLocationFields(entry, patch) {
 
 function buildCoachLocationPatch(loc) {
   if (!loc) return null;
+  const safeMap = (loc.mapUrl && typeof sanitizeSafeMapUrl === "function")
+    ? sanitizeSafeMapUrl(loc.mapUrl)
+    : (loc.mapUrl || "");
   return {
     locationStatus: loc.status || "unavailable",
     locationSource: loc.source || "",
@@ -579,7 +607,7 @@ function buildCoachLocationPatch(loc) {
     latitude: (loc.latitude !== undefined) ? loc.latitude : null,
     longitude: (loc.longitude !== undefined) ? loc.longitude : null,
     accuracy: (loc.accuracy !== undefined) ? loc.accuracy : null,
-    mapUrl: loc.mapUrl || ""
+    mapUrl: safeMap
   };
 }
 
@@ -626,13 +654,16 @@ function syncAdminDeviceLocation(accountId, devId) {
       } else if (loc.source === "none") {
         return;
       }
+      const safeMap = (loc.mapUrl && typeof sanitizeSafeMapUrl === "function")
+        ? sanitizeSafeMapUrl(loc.mapUrl)
+        : (loc.mapUrl || "");
       const applyUpdate = (db) => {
         if (!db) return;
         db.ref(`${ADMIN_DEVICES_PATH}/${accountId}__${devId}`).update({
           locationText: loc.locationText || "",
           locationSource: loc.source || "",
           placeName: loc.placeName || "",
-          mapUrl: loc.mapUrl || "",
+          mapUrl: safeMap,
           latitude: (loc.latitude !== undefined) ? loc.latitude : null,
           longitude: (loc.longitude !== undefined) ? loc.longitude : null,
           lastSeenAt: Date.now()
@@ -691,6 +722,7 @@ function hydrateMissingPlaceNames(logs) {
 // =========================================================================
 function attachAdminMonitorListeners(db) {
   if (!db || isAdminMonitorAttached) return;
+  if (typeof isAdminRole === "function" && !isAdminRole()) return;
   isAdminMonitorAttached = true;
 
   db.ref(COACH_LOGINS_PATH).limitToLast(30).on("value", (snap) => {
@@ -718,9 +750,13 @@ function attachAdminMonitorListeners(db) {
   db.ref(WA_GATEWAY_PATH).on("value", (snap) => {
     const val = snap.val();
     if (val && typeof val === "object") {
-      latestWaGatewayConfig = Object.assign({ enabled: false, provider: "fonnte", url: "", token: "" }, val);
+      latestWaGatewayConfig = {
+        enabled: Boolean(val.enabled),
+        provider: val.provider || "fonnte",
+        url: sanitizeSafeProxyEndpoint(val.url)
+      };
     } else {
-      latestWaGatewayConfig = { enabled: false, provider: "fonnte", url: "", token: "" };
+      latestWaGatewayConfig = { enabled: false, provider: "fonnte", url: "" };
     }
     if (typeof renderWaGatewaySettingsInputs === "function") {
       renderWaGatewaySettingsInputs();
@@ -741,6 +777,10 @@ function resolveCoachPhoneForLog(log) {
   if (!log) return "";
   if (log.coachPhone && String(log.coachPhone).trim()) {
     return normalizePhoneDisplay(log.coachPhone);
+  }
+  if (log.coachUid && typeof latestCoachAccounts !== "undefined" && latestCoachAccounts && latestCoachAccounts[log.coachUid]) {
+    const accPhone = latestCoachAccounts[log.coachUid].phone;
+    if (accPhone && String(accPhone).trim()) return normalizePhoneDisplay(accPhone);
   }
   const slug = log.coachSlug || toCoachSlug(log.coachName);
   const saved = latestCoachContacts && latestCoachContacts[slug];
@@ -875,7 +915,7 @@ function renderCoachMonitorPanel() {
       <tr>
         <td colspan="6" style="text-align:center;padding:34px;color:var(--slate-500);">
           <div style="font-size:1.8rem;margin-bottom:6px;">📋</div>
-          <div style="font-weight:600;">Belum ada catatan pelatih login pada tanggal ${typeof formatDateIndo === "function" ? formatDateIndo(selectedDate) : selectedDate}.</div>
+          <div style="font-weight:600;">Belum ada catatan pelatih login pada tanggal ${escapeMonitorHtml(typeof formatDateIndo === "function" ? formatDateIndo(selectedDate) : selectedDate)}.</div>
           <div style="font-size:0.78rem;margin-top:4px;">Saat pelatih masuk lewat tab Mode Pelatih, nama, No. WA, tanggal, jam, perangkat, dan nama lokasi otomatis tercatat di sini.</div>
         </td>
       </tr>
@@ -904,12 +944,13 @@ function renderCoachMonitorPanel() {
          </div>`
       : `<span class="badge badge-unpaid">⏳ Belum Absen</span>`;
 
-    const mapBtn = l.mapUrl
-      ? `<a href="${escapeMonitorHtml(l.mapUrl)}" target="_blank" rel="noopener" class="btn btn-sm btn-outline" style="margin-top:5px;display:inline-flex;">🗺️ Buka Peta</a>`
+    const safeMapUrl = (typeof sanitizeSafeMapUrl === "function") ? sanitizeSafeMapUrl(l.mapUrl) : "";
+    const mapBtn = safeMapUrl
+      ? `<a href="${escapeMonitorHtml(safeMapUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline" style="margin-top:5px;display:inline-flex;">🗺️ Buka Peta</a>`
       : "";
 
-    const safeDateArg = escapeMonitorHtml(l.loginDate).replace(/'/g, "\\'");
-    const safeIdArg = escapeMonitorHtml(l.id).replace(/'/g, "\\'");
+    const escDateAttr = escapeMonitorHtml(l.loginDate || "");
+    const escIdAttr = escapeMonitorHtml(l.id || "");
 
     return `
       <tr>
@@ -920,7 +961,7 @@ function renderCoachMonitorPanel() {
           </div>
           <div style="font-size:0.76rem;color:var(--slate-600);margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <span>📱 ${coachPhone ? escapeMonitorHtml(coachPhone) : "<em style='color:var(--amber-600);'>Nomor WA belum diisi</em>"}</span>
-            <button type="button" class="btn btn-sm btn-outline" style="padding:1px 6px;font-size:0.68rem;" onclick="editCoachLogPhone('${safeDateArg}', '${safeIdArg}')" title="Isi / Ubah No. WA Pelatih">
+            <button type="button" class="btn btn-sm btn-outline" style="padding:1px 6px;font-size:0.68rem;" data-log-date="${escDateAttr}" data-log-id="${escIdAttr}" onclick="editCoachLogPhone(this.getAttribute('data-log-date'), this.getAttribute('data-log-id'))" title="Isi / Ubah No. WA Pelatih">
               ✏️
             </button>
           </div>
@@ -943,10 +984,10 @@ function renderCoachMonitorPanel() {
         <td>${attBadge}</td>
         <td>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm btn-whatsapp btn-ringbell" onclick="sendCoachWhatsAppRingbell('${safeDateArg}', '${safeIdArg}')" title="Kirim peringatan belum absen &amp; link web ke WhatsApp pelatih">
+            <button type="button" class="btn btn-sm btn-whatsapp btn-ringbell" data-log-date="${escDateAttr}" data-log-id="${escIdAttr}" onclick="sendCoachWhatsAppRingbell(this.getAttribute('data-log-date'), this.getAttribute('data-log-id'))" title="Kirim peringatan belum absen &amp; link web ke WhatsApp pelatih">
               🔔 Ingatkan WA
             </button>
-            <button type="button" class="btn btn-sm btn-danger-outline" onclick="deleteCoachLoginRecord('${safeDateArg}', '${safeIdArg}')" title="Hapus catatan pelatih ini dari monitor">
+            <button type="button" class="btn btn-sm btn-danger-outline" data-log-date="${escDateAttr}" data-log-id="${escIdAttr}" onclick="deleteCoachLoginRecord(this.getAttribute('data-log-date'), this.getAttribute('data-log-id'))" title="Hapus catatan pelatih ini dari monitor">
               🗑️ Hapus
             </button>
           </div>
@@ -959,6 +1000,7 @@ function renderCoachMonitorPanel() {
 }
 
 async function deleteCoachLoginRecord(loginDate, logId) {
+  if (typeof requireAdminRole === "function" && !requireAdminRole()) return false;
   const bucket = latestCoachLoginsByDate && latestCoachLoginsByDate[loginDate];
   const log = bucket && bucket[logId];
   const label = log ? `${log.coachName} (${log.loginTime || ""})` : logId;
@@ -991,6 +1033,7 @@ async function deleteCoachLoginRecord(loginDate, logId) {
 }
 
 async function clearCoachLogsForDate() {
+  if (typeof requireAdminRole === "function" && !requireAdminRole()) return false;
   const dateInput = document.getElementById("monitor-coach-date");
   const selectedDate = (dateInput && dateInput.value) ? dateInput.value : getLocalTodaySafe();
   const logs = getCoachLoginsForDate(selectedDate);
@@ -1043,6 +1086,7 @@ function buildCoachWhatsAppReminderMessage(coachName, loginDate, loginTime, cust
 }
 
 function saveCoachPhoneToRecord(loginDate, logId, rawPhone) {
+  if (typeof requireAdminRole === "function" && !requireAdminRole()) return;
   const cleanPhone = normalizePhoneDisplay(rawPhone);
   if (!cleanPhone) return;
   const bucket = latestCoachLoginsByDate && latestCoachLoginsByDate[loginDate];
@@ -1074,6 +1118,7 @@ function saveCoachPhoneToRecord(loginDate, logId, rawPhone) {
 }
 
 function editCoachLogPhone(loginDate, logId) {
+  if (typeof requireAdminRole === "function" && !requireAdminRole()) return;
   const log = latestCoachLoginsByDate?.[loginDate]?.[logId];
   if (!log) return;
   const current = resolveCoachPhoneForLog(log);
@@ -1142,99 +1187,77 @@ function uint8OrBlobToBase64(blobOrBytes) {
 }
 
 async function dispatchWhatsAppGateway(waPhone, message, targetCoachName, linkUrl) {
+  if (typeof requireAdminRole === "function" && !requireAdminRole()) {
+    throw new Error("Akses ditolak: hanya Admin yang dapat mengirim WA Gateway.");
+  }
   const cfg = latestWaGatewayConfig || {};
-  if (!cfg.enabled || !cfg.url) {
-    throw new Error("WA Gateway belum diaktifkan.");
+  const endpoint = sanitizeSafeProxyEndpoint(cfg.url);
+  if (!cfg.enabled || !endpoint) {
+    throw new Error("Proxy WA Gateway belum diaktifkan atau URL tidak valid (wajib HTTPS / localhost).");
   }
 
-  const endpoint = String(cfg.url).trim();
-  const token = String(cfg.token || "").trim();
-  const provider = cfg.provider || "fonnte";
+  const idToken = typeof getFirebaseAuthIdToken === "function" ? await getFirebaseAuthIdToken() : "";
+  if (!idToken) {
+    throw new Error("Token autentikasi Firebase Admin diperlukan untuk memanggil WA Gateway Proxy.");
+  }
 
-  let fetchOpts;
-  if (provider === "fonnte") {
-    const body = new URLSearchParams({
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${idToken}`
+    },
+    body: JSON.stringify({
+      action: "sendText",
+      provider: cfg.provider || "fonnte",
       target: waPhone,
+      phone: waPhone,
       message,
-      countryCode: "62"
-    });
-    fetchOpts = {
-      method: "POST",
-      headers: Object.assign(
-        { "Content-Type": "application/x-www-form-urlencoded" },
-        token ? { Authorization: token } : {}
-      ),
-      body: body.toString()
-    };
-  } else {
-    fetchOpts = {
-      method: "POST",
-      headers: Object.assign(
-        { "Content-Type": "application/json" },
-        token ? { Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}` } : {}
-      ),
-      body: JSON.stringify({
-        phone: waPhone,
-        target: waPhone,
-        message,
-        coachName: targetCoachName,
-        linkUrl
-      })
-    };
-  }
-
-  const res = await fetch(endpoint, fetchOpts);
+      coachName: targetCoachName,
+      linkUrl
+    })
+  });
   return parseWaGatewayResponse(res);
 }
 
 async function sendPdfViaWhatsAppGateway(waPhone, caption, pdfBlob, fileName, extraMeta = {}) {
+  if (typeof requireAdminRole === "function" && !requireAdminRole()) {
+    throw new Error("Akses ditolak: hanya Admin yang dapat mengirim PDF WA Gateway.");
+  }
   const cfg = latestWaGatewayConfig || {};
-  if (!cfg.enabled || !cfg.url) {
-    throw new Error("WA Gateway belum diaktifkan.");
+  const endpoint = sanitizeSafeProxyEndpoint(cfg.url);
+  if (!cfg.enabled || !endpoint) {
+    throw new Error("Proxy WA Gateway belum diaktifkan atau URL tidak valid (wajib HTTPS / localhost).");
   }
 
-  const endpoint = String(cfg.url).trim();
-  const token = String(cfg.token || "").trim();
-  const provider = cfg.provider || "fonnte";
-
-  let fetchOpts;
-  if (provider === "fonnte" && typeof FormData !== "undefined") {
-    const fd = new FormData();
-    fd.append("target", waPhone);
-    if (caption && String(caption).trim() !== "") {
-      fd.append("message", caption);
-    }
-    fd.append("countryCode", "62");
-    if (pdfBlob) fd.append("file", pdfBlob, fileName);
-    fetchOpts = {
-      method: "POST",
-      headers: token ? { Authorization: token } : {},
-      body: fd
-    };
-  } else {
-    const pdfBase64 = pdfBlob ? await uint8OrBlobToBase64(pdfBlob) : "";
-    fetchOpts = {
-      method: "POST",
-      headers: Object.assign(
-        { "Content-Type": "application/json" },
-        token ? { Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}` } : {}
-      ),
-      body: JSON.stringify(Object.assign({
-        phone: waPhone,
-        target: waPhone,
-        message: caption,
-        filename: fileName,
-        mimeType: "application/pdf",
-        pdfBase64
-      }, extraMeta))
-    };
+  const idToken = typeof getFirebaseAuthIdToken === "function" ? await getFirebaseAuthIdToken() : "";
+  if (!idToken) {
+    throw new Error("Token autentikasi Firebase Admin diperlukan untuk memanggil WA Gateway Proxy.");
   }
 
-  const res = await fetch(endpoint, fetchOpts);
+  const pdfBase64 = pdfBlob ? await uint8OrBlobToBase64(pdfBlob) : "";
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${idToken}`
+    },
+    body: JSON.stringify(Object.assign({
+      action: "sendPdf",
+      provider: cfg.provider || "fonnte",
+      target: waPhone,
+      phone: waPhone,
+      message: caption || "",
+      filename: fileName,
+      mimeType: "application/pdf",
+      pdfBase64
+    }, extraMeta))
+  });
   return parseWaGatewayResponse(res);
 }
 
 async function openWhatsAppCoachWarning(targetCoachName, rawPhone, loginDate, loginTime, customNote = "") {
+  if (typeof requireAdminRole === "function" && !requireAdminRole()) return false;
   const waPhone = getCleanWaPhone(rawPhone);
   if (!waPhone) {
     showToast("Nomor WhatsApp pelatih tidak valid!", "error");
@@ -1264,6 +1287,7 @@ async function openWhatsAppCoachWarning(targetCoachName, rawPhone, loginDate, lo
 }
 
 async function sendCoachWhatsAppRingbell(loginDate, logId, customNote = "") {
+  if (typeof requireAdminRole === "function" && !requireAdminRole()) return false;
   const log = latestCoachLoginsByDate?.[loginDate]?.[logId];
   if (!log) return false;
 

@@ -47,33 +47,35 @@ function renderStudents() {
     const displaySchedule = s.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(s.schedule) : s.schedule) : 'Sesuai Jadwal';
     const initials = displayName.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase();
     const isPaid = isStudentPaidForMonth(s.id, appState.activeMonth);
+    const escId = escapeStudentHtml(s.id);
+    const statusBadgeClass = s.status === 'Aktif' ? 'badge-active' : s.status === 'Cuti' ? 'badge-leave' : 'badge-inactive';
 
     return `
       <tr>
-        <td style="font-weight:700;color:var(--navy-900);white-space:nowrap;">${s.id}</td>
+        <td style="font-weight:700;color:var(--navy-900);white-space:nowrap;">${escId}</td>
         <td>
           <div style="display:flex;align-items:center;gap:10px;">
             <div style="width:36px;height:36px;border-radius:50%;background:#e0f2fe;color:#0284c7;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:0.85rem;border:1px solid #bae6fd;">
-              ${initials}
+              ${escapeStudentHtml(initials)}
             </div>
             <div>
-              <div style="font-weight:700;color:var(--navy-950);">${displayName}</div>
-              <div style="font-size:0.75rem;color:var(--slate-500);">${s.gender || 'Atlet'} • ${s.age || '-'}</div>
+              <div style="font-weight:700;color:var(--navy-950);">${escapeStudentHtml(displayName)}</div>
+              <div style="font-size:0.75rem;color:var(--slate-500);">${escapeStudentHtml(s.gender || 'Atlet')} • ${escapeStudentHtml(s.age || '-')}</div>
             </div>
           </div>
         </td>
         <td>
-          <div style="font-weight:600;">${displayParent}</div>
-          <div style="font-size:0.78rem;color:var(--slate-500);">${s.phone || '-'}</div>
+          <div style="font-weight:600;">${escapeStudentHtml(displayParent)}</div>
+          <div style="font-size:0.78rem;color:var(--slate-500);">${escapeStudentHtml(s.phone || '-')}</div>
         </td>
         <td>
-          <span class="badge badge-package">${s.pkg}</span>
-          <div style="font-size:0.75rem;color:var(--slate-500);margin-top:4px;">${displaySchedule}</div>
+          <span class="badge badge-package">${escapeStudentHtml(s.pkg)}</span>
+          <div style="font-size:0.75rem;color:var(--slate-500);margin-top:4px;">${escapeStudentHtml(displaySchedule)}</div>
         </td>
-        <td style="font-weight:700;color:var(--navy-900);">${formatRupiah(s.fee)}</td>
+        <td style="font-weight:700;color:var(--navy-900);">${escapeStudentHtml(formatRupiah(s.fee))}</td>
         <td>
-          <span class="badge ${s.status === 'Aktif' ? 'badge-active' : s.status === 'Cuti' ? 'badge-leave' : 'badge-inactive'}">
-            ${s.status}
+          <span class="badge ${statusBadgeClass}">
+            ${escapeStudentHtml(s.status)}
           </span>
         </td>
         <td>
@@ -83,19 +85,19 @@ function renderStudents() {
         </td>
         <td>
           <div class="table-actions">
-            <button class="btn btn-sm btn-outline" title="Kartu Anggota Digital" onclick="openMemberCardModal('${s.id}')">
+            <button class="btn btn-sm btn-outline" title="Kartu Anggota Digital" data-student-id="${escId}" onclick="openMemberCardModal(this.getAttribute('data-student-id'))">
               🪪 Kartu
             </button>
-            <button class="btn btn-sm ${isPaid ? 'btn-outline' : 'btn-accent'}" title="Bayar SPP" onclick="openPaymentForStudent('${s.id}')">
+            <button class="btn btn-sm ${isPaid ? 'btn-outline' : 'btn-accent'}" title="Bayar SPP" data-student-id="${escId}" onclick="openPaymentForStudent(this.getAttribute('data-student-id'))">
               💳 Bayar
             </button>
-            <button class="btn btn-sm btn-whatsapp" title="Hubungi Orang Tua di WhatsApp" onclick="sendWhatsAppDirect('${s.id}')">
+            <button class="btn btn-sm btn-whatsapp" title="Hubungi Orang Tua di WhatsApp" data-student-id="${escId}" onclick="sendWhatsAppDirect(this.getAttribute('data-student-id'))">
               📲 WA
             </button>
-            <button class="btn btn-sm btn-outline" title="Edit Data Murid" onclick="openEditStudentModal('${s.id}')">
+            <button class="btn btn-sm btn-outline" title="Edit Data Murid" data-student-id="${escId}" onclick="openEditStudentModal(this.getAttribute('data-student-id'))">
               ✏️
             </button>
-            <button class="btn btn-sm btn-danger-outline" title="Hapus Murid" onclick="confirmDeleteStudent('${s.id}')">
+            <button class="btn btn-sm btn-danger-outline" title="Hapus Murid" data-student-id="${escId}" onclick="confirmDeleteStudent(this.getAttribute('data-student-id'))">
               🗑️
             </button>
           </div>
@@ -112,6 +114,7 @@ function isStudentPaidForMonth(studentId, yearMonth) {
 
 // Student Modal Management
 function openAddStudentModal() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
   const form = document.getElementById('student-form');
   if (form) form.reset();
 
@@ -136,6 +139,7 @@ function openAddStudentModal() {
 }
 
 function openEditStudentModal(studentId) {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
   const student = appState.students.find(s => s.id === studentId);
   if (!student) return;
 
@@ -185,6 +189,7 @@ function onBirthDateChange() {
 
 function handleSaveStudent(event) {
   event.preventDefault();
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
 
   const editId = document.getElementById('student-edit-id').value.trim();
   const id = document.getElementById('input-student-id').value.trim();
@@ -264,6 +269,7 @@ function handleSaveStudent(event) {
 }
 
 function confirmDeleteStudent(studentId) {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
   const student = appState.students.find(s => s.id === studentId);
   if (!student) return;
 
@@ -313,6 +319,7 @@ function hasValidBulkRollback() {
 }
 
 function openBulkStudentIdModal() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
   bulkIdDraftMap = {};
   (appState.students || []).forEach(s => {
     if (s && s.id) bulkIdDraftMap[s.id] = s.id;
@@ -652,6 +659,7 @@ function refreshAllViewsAfterBulkId() {
 }
 
 function applyBulkStudentIds() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
   const { pairs, changedCount, duplicateIds, emptyOrigIds } = getBulkIdValidation();
   if (emptyOrigIds.size > 0 || duplicateIds.size > 0) {
     showToast("Perbaiki dulu ID yang kosong atau ganda sebelum menyimpan.", "error");
@@ -689,6 +697,7 @@ function applyBulkStudentIds() {
 }
 
 function rollbackLastBulkStudentIds() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
   try {
     const raw = localStorage.getItem(BULK_ID_ROLLBACK_KEY);
     if (!raw) {

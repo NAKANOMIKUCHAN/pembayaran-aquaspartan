@@ -8,6 +8,61 @@ const APP_STORAGE_KEY = 'AQUA_SPARTAN_DB_v3';
 const ACTIVE_MONTH_KEY = 'AQUA_SPARTAN_ACTIVE_MONTH';
 const COACH_CACHE_KEY = 'AQUA_SPARTAN_COACH_CACHE_v1';
 
+function escapeHtml(str) {
+  return String(str === null || str === undefined ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeSafeMapUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return '';
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'www.google.com' || host === 'google.com' || host === 'maps.google.com') {
+      return parsed.href;
+    }
+  } catch (e) {}
+  return '';
+}
+
+function sanitizeCsvCell(val) {
+  const str = String(val === null || val === undefined ? '' : val);
+  const escaped = str.replace(/"/g, '""');
+  if (/^[\s]*[=+\-@\t\r]/.test(str)) {
+    return `"'${escaped}"`;
+  }
+  return `"${escaped}"`;
+}
+
+function validateImageDataUrl(src) {
+  const raw = String(src || '').trim();
+  if (!raw) return '';
+  if (raw === 'assets/logo.png' || raw === 'assets/signature.png') return raw;
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(raw)) {
+    return raw;
+  }
+  return '';
+}
+
+function stripDangerousObjectKeys(val, depth = 0) {
+  if (depth > 12 || val === null || typeof val !== 'object') return val;
+  if (Array.isArray(val)) {
+    return val.map(item => stripDangerousObjectKeys(item, depth + 1));
+  }
+  const clean = {};
+  Object.keys(val).forEach(k => {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+    clean[k] = stripDangerousObjectKeys(val[k], depth + 1);
+  });
+  return clean;
+}
+
 const MONTH_NAMES_ID = [
   "Januari", "Februari", "Maret", "April", "Mei", "Juni",
   "Juli", "Agustus", "September", "Oktober", "November", "Desember"
@@ -17,8 +72,9 @@ function getClubLogoSrc(customLogo) {
   const defaultRelLogo = 'assets/' + 'logo.png';
   if (customLogo && typeof customLogo === 'string') {
     const trimmed = customLogo.trim();
-    if (trimmed !== '' && !(trimmed === defaultRelLogo && typeof window !== 'undefined' && window.DEFAULT_CLUB_LOGO)) {
-      return trimmed;
+    const validCustom = validateImageDataUrl(trimmed);
+    if (validCustom && !(validCustom === defaultRelLogo && typeof window !== 'undefined' && window.DEFAULT_CLUB_LOGO)) {
+      return validCustom;
     }
   }
   return (typeof window !== 'undefined' && window.DEFAULT_CLUB_LOGO) ? window.DEFAULT_CLUB_LOGO : 'assets/logo.png';
@@ -89,10 +145,10 @@ function getSelectableYearList(extraYears = []) {
 function populateMonthSelect(selectEl, includeAll = false, allLabel = "Semua Bulan") {
   if (!selectEl) return;
   const currentVal = selectEl.value;
-  let html = includeAll ? `<option value="all">${allLabel}</option>` : "";
+  let html = includeAll ? `<option value="all">${escapeHtml(allLabel)}</option>` : "";
   html += MONTH_NAMES_ID.map((name, idx) => {
     const code = String(idx + 1).padStart(2, '0');
-    return `<option value="${code}">${name}</option>`;
+    return `<option value="${code}">${escapeHtml(name)}</option>`;
   }).join('');
   selectEl.innerHTML = html;
   if (currentVal && Array.from(selectEl.options).some(opt => opt.value === currentVal)) {
@@ -104,8 +160,8 @@ function populateYearSelect(selectEl, includeAll = false, allLabel = "Semua Tahu
   if (!selectEl) return;
   const currentVal = selectEl.value;
   const years = getSelectableYearList(extraYears);
-  let html = includeAll ? `<option value="all">${allLabel}</option>` : "";
-  html += years.map(yr => `<option value="${yr}">${yr}</option>`).join('');
+  let html = includeAll ? `<option value="all">${escapeHtml(allLabel)}</option>` : "";
+  html += years.map(yr => `<option value="${escapeHtml(yr)}">${escapeHtml(yr)}</option>`).join('');
   selectEl.innerHTML = html;
   if (currentVal && Array.from(selectEl.options).some(opt => opt.value === currentVal)) {
     selectEl.value = currentVal;
@@ -238,7 +294,12 @@ function initCoachLocalCache() {
 
 function resetMemoryStateForLock() {
   appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
-  ["dashboard-billing-tbody", "students-tbody", "payments-tbody", "report-monthly-tbody", "attendance-cards-container", "coach-monitor-tbody", "coach-notif-history-list"].forEach(id => {
+  try {
+    localStorage.removeItem(APP_STORAGE_KEY);
+    localStorage.removeItem(COACH_CACHE_KEY);
+    localStorage.removeItem('AQUA_SPARTAN_BULK_ID_ROLLBACK_v1');
+  } catch (e) {}
+  ["dashboard-billing-tbody", "students-tbody", "payments-tbody", "report-monthly-tbody", "attendance-cards-container", "coach-monitor-tbody", "coach-notif-history-list", "coach-accounts-list"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = "";
   });
@@ -288,10 +349,13 @@ function initStorage() {
 
 function saveState(options) {
   const opts = options || {};
+  if (typeof getCurrentUserRole === "function" && !getCurrentUserRole()) {
+    return;
+  }
   if (typeof isAdminRole === "function" && !isAdminRole()) {
     saveCoachLocalCache();
     if (!opts.skipCloud && typeof pushAttendanceOnlyToFirebase === "function") {
-      pushAttendanceOnlyToFirebase();
+      pushAttendanceOnlyToFirebase(opts.attendanceSession || null);
     }
     return;
   }
@@ -611,7 +675,15 @@ function showToast(message, type = "info") {
   toast.className = `toast ${type === 'success' ? 'toast-success' : type === 'error' ? 'toast-error' : ''}`;
   
   const icon = type === 'success' ? '✓' : type === 'error' ? '✕' : 'ℹ';
-  toast.innerHTML = `<span style="font-size:1.1rem;font-weight:bold;">${icon}</span> <span>${message}</span>`;
+  const iconSpan = document.createElement("span");
+  iconSpan.style.fontSize = "1.1rem";
+  iconSpan.style.fontWeight = "bold";
+  iconSpan.textContent = icon;
+  const msgSpan = document.createElement("span");
+  msgSpan.textContent = String(message === null || message === undefined ? '' : message);
+  toast.appendChild(iconSpan);
+  toast.appendChild(document.createTextNode(" "));
+  toast.appendChild(msgSpan);
   container.appendChild(toast);
 
   setTimeout(() => {

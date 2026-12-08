@@ -1,5 +1,6 @@
 /**
- * Aqua Spartan Swimming Club - Firebase Realtime Sync, Role Login (Admin Multi-Device / Pelatih)
+ * Aqua Spartan Swimming Club - Strict Firebase Authentication & Role-Scoped Sync
+ * Zero hardcoded credentials, server-verified Admin/Pelatih roles via Firebase Auth + RTDB Rules.
  */
 
 const FIREBASE_CONFIG = {
@@ -15,145 +16,65 @@ const FIREBASE_CONFIG = {
 
 const FIREBASE_SDK_VERSION = "10.14.1";
 const FIREBASE_ROOT_PATH = "aquaSpartanDB";
+const CLUB_PUBLIC_PATH = `${FIREBASE_ROOT_PATH}/clubPublic`;
+const COACH_ROSTER_PATH = `${FIREBASE_ROOT_PATH}/coachRoster`;
+const ATTENDANCE_PATH = `${FIREBASE_ROOT_PATH}/attendance`;
+const ATTENDANCE_META_PATH = `${FIREBASE_ROOT_PATH}/attendanceMeta`;
+
 const ADMIN_DB_PATH = `${FIREBASE_ROOT_PATH}/adminDatabase`;
 const ADMIN_DEVICES_PATH = `${ADMIN_DB_PATH}/adminDevices`;
 const COACH_LOGINS_PATH = `${ADMIN_DB_PATH}/coachLogins`;
 const COACH_CONTACTS_PATH = `${ADMIN_DB_PATH}/coachContacts`;
 const COACH_NOTIFICATIONS_PATH = `${ADMIN_DB_PATH}/coachNotifications`;
 const WA_GATEWAY_PATH = `${ADMIN_DB_PATH}/waGatewayConfig`;
+
+const SECURITY_ROOT_PATH = "aquaSpartanSecurity";
+const SECURITY_ADMINS_PATH = `${SECURITY_ROOT_PATH}/admins`;
+const SECURITY_COACHES_PATH = `${SECURITY_ROOT_PATH}/coaches`;
+
 const DEVICE_ID_KEY = "AQUA_SPARTAN_DEVICE_ID";
 const CLIENT_ID_KEY = "AQUA_SPARTAN_CLIENT_ID";
-const SESSION_KEY = "AQUA_SPARTAN_SESSION_v2";
 const PENDING_SYNC_KEY = "AQUA_SPARTAN_PENDING_SYNC";
 const PENDING_ATTENDANCE_SYNC_KEY = "AQUA_SPARTAN_PENDING_ATT_SYNC";
 const PENDING_COACH_LOGIN_KEY = "AQUA_SPARTAN_PENDING_COACH_LOGIN_v1";
-const COACH_PROFILE_KEY = "AQUA_SPARTAN_COACH_PROFILE_v1";
-
-const AUTHORIZED_ACCOUNTS = [
-  {
-    id: "ghoits",
-    username: "ghoits",
-    aliases: ["ghoits"],
-    displayName: "Ghoits",
-    role: "Admin 1",
-    hash: "39a0fdc560f60d272ea95ae869a5a70e04a919ddf43ec89e3b2f782d86f2fb43"
-  },
-  {
-    id: "kak_sambas",
-    username: "kak sambas",
-    aliases: ["kak sambas", "kaksambas", "kak_sambas"],
-    displayName: "Kak Sambas",
-    role: "Admin 2",
-    hash: "d73e5ed6a53f2550a2c9b33214ccc9dc81796349b8cbe8a459ee605ec854f6a6"
-  },
-  {
-    id: "teh_sari",
-    username: "teh sari",
-    aliases: ["teh sari", "tehsari", "teh_sari"],
-    displayName: "Teh Sari",
-    role: "Admin 3",
-    hash: "98ef12a3bd0c3dadc3f4ba9148d15e6642e33f9031251f1cb93f9790f160888f"
-  },
-  {
-    id: "teh_linda",
-    username: "teh linda",
-    aliases: ["teh linda", "tehlinda", "teh_linda"],
-    displayName: "Teh Linda",
-    role: "Admin 4",
-    hash: "810c677ae1277843a57922580e5fda709304aaf3bb35d7c4599de090c1a933e6"
-  }
-];
 
 let firebaseSdkPromise = null;
+let firebaseAuth = null;
 let firebaseDb = null;
 let isFirebaseConnected = false;
-let isSyncAttached = false;
+let isConnectionWatchAttached = false;
+let isAdminSyncAttached = false;
+let isCoachSyncAttached = false;
 let isDeviceWatchAttached = false;
+let isAuthObserverAttached = false;
+let isManualLoginInProgress = false;
+
+let activeVerifiedSession = null;
 let latestDeviceLocks = {};
+let latestAdminProfiles = {};
+let latestCoachAccounts = {};
 let selectedLoginRole = "admin";
+let adminRefreshTimer = null;
+let lastMirroredRosterJson = "";
+let lastMirroredClubName = "";
+
+const loginRateLimitState = {
+  failures: 0,
+  lockedUntil: 0
+};
+
 let syncMeta = {
   writeSeq: 0,
   lastLocalWriteSeq: 0,
   hasLoadedRemote: false
 };
 
-// Pure-JS SHA-256 (works reliably on file://, http://, and https://)
-function sha256Hex(str) {
-  const utf8 = unescape(encodeURIComponent(str));
-  const K = [
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-  ];
-  const H = [
-    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
-  ];
-  const msg = utf8 + "\x80";
-  const l = msg.length / 4 + 2;
-  const N = Math.ceil(l / 16);
-  const M = new Array(N);
-  for (let i = 0; i < N; i++) {
-    M[i] = new Array(16);
-    for (let j = 0; j < 16; j++) {
-      M[i][j] =
-        ((msg.charCodeAt(i * 64 + j * 4) || 0) << 24) |
-        ((msg.charCodeAt(i * 64 + j * 4 + 1) || 0) << 16) |
-        ((msg.charCodeAt(i * 64 + j * 4 + 2) || 0) << 8) |
-        (msg.charCodeAt(i * 64 + j * 4 + 3) || 0);
-    }
-  }
-  const bitLenHi = Math.floor((utf8.length * 8) / Math.pow(2, 32));
-  const bitLenLo = (utf8.length * 8) >>> 0;
-  M[N - 1][14] = bitLenHi;
-  M[N - 1][15] = bitLenLo;
-
-  const rotr = (n, x) => (x >>> n) | (x << (32 - n));
-  const W = new Array(64);
-
-  for (let i = 0; i < N; i++) {
-    for (let t = 0; t < 16; t++) W[t] = M[i][t];
-    for (let t = 16; t < 64; t++) {
-      const s0 = rotr(7, W[t - 15]) ^ rotr(18, W[t - 15]) ^ (W[t - 15] >>> 3);
-      const s1 = rotr(17, W[t - 2]) ^ rotr(19, W[t - 2]) ^ (W[t - 2] >>> 10);
-      W[t] = (W[t - 16] + s0 + W[t - 7] + s1) >>> 0;
-    }
-
-    let [a, b, c, d, e, f, g, h] = H;
-    for (let t = 0; t < 64; t++) {
-      const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
-      const ch = (e & f) ^ (~e & g);
-      const temp1 = (h + S1 + ch + K[t] + W[t]) >>> 0;
-      const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
-      const temp2 = (S0 + maj) >>> 0;
-
-      h = g; g = f; f = e; e = (d + temp1) >>> 0;
-      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
-    }
-
-    H[0] = (H[0] + a) >>> 0;
-    H[1] = (H[1] + b) >>> 0;
-    H[2] = (H[2] + c) >>> 0;
-    H[3] = (H[3] + d) >>> 0;
-    H[4] = (H[4] + e) >>> 0;
-    H[5] = (H[5] + f) >>> 0;
-    H[6] = (H[6] + g) >>> 0;
-    H[7] = (H[7] + h) >>> 0;
-  }
-
-  return H.map(v => ("00000000" + v.toString(16)).slice(-8)).join("");
-}
-
 function getOrCreateDeviceId() {
   let devId = localStorage.getItem(DEVICE_ID_KEY);
   if (!devId) {
-    const rand = Math.random().toString(36).slice(2, 10);
+    const rand = (typeof crypto !== "undefined" && crypto.getRandomValues)
+      ? Array.from(crypto.getRandomValues(new Uint8Array(6))).map(b => b.toString(16).padStart(2, "0")).join("")
+      : Math.random().toString(36).slice(2, 10);
     devId = `dev_${rand}_${Date.now()}`;
     localStorage.setItem(DEVICE_ID_KEY, devId);
   }
@@ -163,7 +84,9 @@ function getOrCreateDeviceId() {
 function getOrCreateClientId() {
   let cid = localStorage.getItem(CLIENT_ID_KEY);
   if (!cid) {
-    const rand = Math.random().toString(36).slice(2, 10);
+    const rand = (typeof crypto !== "undefined" && crypto.getRandomValues)
+      ? Array.from(crypto.getRandomValues(new Uint8Array(6))).map(b => b.toString(16).padStart(2, "0")).join("")
+      : Math.random().toString(36).slice(2, 10);
     cid = `cli_${rand}_${Date.now()}`;
     localStorage.setItem(CLIENT_ID_KEY, cid);
   }
@@ -188,44 +111,11 @@ function getDeviceLabel() {
   return `${os} • ${browser}`;
 }
 
-function normalizeUsername(val) {
-  return String(val || "").trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-function findAccount(username) {
-  const norm = normalizeUsername(username);
-  return AUTHORIZED_ACCOUNTS.find(acc => acc.aliases.includes(norm)) || null;
-}
-
-function verifyPassword(acc, password) {
-  if (!acc || typeof password !== "string") return false;
-  const computed = sha256Hex(`aqua-spartan-auth-v1:${acc.id}:${password}`);
-  return computed === acc.hash;
-}
-
 function getActiveSession() {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || !parsed.roleType) return null;
-
-    if (parsed.roleType === "pelatih") {
-      return parsed;
-    }
-
-    if (parsed.roleType === "admin") {
-      const devId = getOrCreateDeviceId();
-      if (parsed.deviceId !== devId) return null;
-      const acc = AUTHORIZED_ACCOUNTS.find(a => a.id === parsed.accountId);
-      if (!acc) return null;
-      return parsed;
-    }
-
-    return null;
-  } catch (e) {
+  if (!activeVerifiedSession || !activeVerifiedSession.uid || !activeVerifiedSession.roleType) {
     return null;
   }
+  return activeVerifiedSession;
 }
 
 function getCurrentUserRole() {
@@ -237,61 +127,65 @@ function isAdminRole() {
   return getCurrentUserRole() === "admin";
 }
 
+function requireAdminRole(silent = false) {
+  if (isAdminRole()) return true;
+  if (!silent && typeof showToast === "function") {
+    showToast("Akses ditolak: hanya Admin terverifikasi yang dapat melakukan aksi ini.", "error");
+  }
+  return false;
+}
+
 function getActiveCoachName() {
   const s = getActiveSession();
   if (!s) return "";
-  return s.displayName || s.username || "";
+  return s.displayName || s.email || "";
 }
 
-function saveAdminSession(acc) {
-  const session = {
-    roleType: "admin",
-    accountId: acc.id,
-    username: acc.username,
-    displayName: acc.displayName,
-    role: acc.role,
-    deviceId: getOrCreateDeviceId(),
-    deviceLabel: getDeviceLabel(),
-    loginAt: Date.now()
-  };
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  return session;
+function makeAttendanceSessionKey(dateStr, sessionLabel) {
+  const cleanDate = String(dateStr || "").replace(/[^0-9-]/g, "") || "unknown-date";
+  const cleanSess = String(sessionLabel || "Sesi")
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "") || "Sesi";
+  return `${cleanDate}__${cleanSess}`;
 }
 
-function saveCoachSession(coachName, logId = "", loginDate = "", coachPhone = "") {
-  const cleanName = String(coachName || "").trim() || "Pelatih Kolam";
-  const now = Date.now();
-  const fallbackDate = typeof getLocalDateStr === "function" ? getLocalDateStr(now) : new Date(now).toISOString().slice(0, 10);
-  const devId = getOrCreateDeviceId();
-  const session = {
-    roleType: "pelatih",
-    accountId: "pelatih",
-    username: "pelatih",
-    displayName: cleanName,
-    coachPhone: String(coachPhone || "").trim(),
-    role: "Pelatih",
-    deviceId: devId,
-    deviceLabel: getDeviceLabel(),
-    coachLogId: logId || `cl_${now}_${devId.slice(0, 10)}`,
-    coachLoginDate: loginDate || fallbackDate,
-    loginAt: now
-  };
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  return session;
+function serializeAttendanceForFirebase(attList) {
+  const map = {};
+  (Array.isArray(attList) ? attList : []).forEach(item => {
+    if (!item || !item.date || !item.session) return;
+    const key = makeAttendanceSessionKey(item.date, item.session);
+    const records = (item.records && typeof item.records === "object") ? item.records : {};
+    map[key] = {
+      date: String(item.date),
+      session: String(item.session),
+      coach: String(item.coach || ""),
+      coachUid: String(item.coachUid || (activeVerifiedSession ? activeVerifiedSession.uid : "")),
+      updatedAt: Number(item.updatedAt) || Date.now(),
+      records
+    };
+  });
+  return map;
 }
 
-function clearLocalSession() {
-  localStorage.removeItem(SESSION_KEY);
+function buildSanitizedCoachRoster(studentsList) {
+  return (Array.isArray(studentsList) ? studentsList : []).map(s => ({
+    id: String(s.id || ""),
+    name: typeof formatIndonesianProperName === "function" ? formatIndonesianProperName(s.name || "") : String(s.name || ""),
+    pkg: String(s.pkg || ""),
+    schedule: typeof formatIndonesianSchedule === "function" ? formatIndonesianSchedule(s.schedule || "") : String(s.schedule || ""),
+    status: String(s.status || "Aktif")
+  }));
 }
 
-function loadScriptOnce(url, timeoutMs = 7000) {
+function loadScriptOnce(url, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
     let finished = false;
     const timer = setTimeout(() => {
       if (!finished) {
         finished = true;
-        reject(new Error("Waktu muat Firebase SDK habis (offline)."));
+        reject(new Error("Waktu muat Firebase SDK habis (periksa koneksi internet)."));
       }
     }, timeoutMs);
 
@@ -316,12 +210,19 @@ function loadScriptOnce(url, timeoutMs = 7000) {
 }
 
 async function ensureFirebaseReady() {
-  if (firebaseDb) return firebaseDb;
+  if (firebaseDb && firebaseAuth) return firebaseDb;
+
+  if (typeof window !== "undefined" && window.location && window.location.protocol === "file:") {
+    throw new Error("Untuk keamanan Firebase Auth, buka aplikasi lewat server HTTP/HTTPS (jalankan Buka_Aplikasi.bat atau buka link web resmi, bukan file://).");
+  }
 
   if (!firebaseSdkPromise) {
     firebaseSdkPromise = (async () => {
       if (typeof window.firebase === "undefined") {
         await loadScriptOnce(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-app-compat.js`);
+      }
+      if (!window.firebase || typeof window.firebase.auth !== "function") {
+        await loadScriptOnce(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-auth-compat.js`);
       }
       if (!window.firebase || typeof window.firebase.database !== "function") {
         await loadScriptOnce(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-database-compat.js`);
@@ -329,6 +230,7 @@ async function ensureFirebaseReady() {
       if (!window.firebase.apps.length) {
         window.firebase.initializeApp(FIREBASE_CONFIG);
       }
+      firebaseAuth = window.firebase.auth();
       firebaseDb = window.firebase.database();
       attachConnectionWatcher();
       return firebaseDb;
@@ -341,8 +243,19 @@ async function ensureFirebaseReady() {
   return firebaseSdkPromise;
 }
 
+async function getFirebaseAuthIdToken(forceRefresh = false) {
+  await ensureFirebaseReady();
+  const user = firebaseAuth && firebaseAuth.currentUser;
+  if (!user) {
+    throw new Error("Sesi autentikasi Firebase tidak aktif. Silakan login ulang.");
+  }
+  return user.getIdToken(forceRefresh);
+}
+
 function attachConnectionWatcher() {
-  if (!firebaseDb) return;
+  if (!firebaseDb || isConnectionWatchAttached) return;
+  isConnectionWatchAttached = true;
+
   firebaseDb.ref(".info/connected").on("value", (snap) => {
     isFirebaseConnected = !!snap.val();
     updateCloudStatusPill();
@@ -379,13 +292,13 @@ function updateCloudStatusPill(stateOverride) {
   }
 
   if (isFirebaseConnected) {
-    textEl.textContent = "Cloud Real-Time Aktif";
+    textEl.textContent = "Cloud Terlindungi";
     if (dotEl) {
       dotEl.style.background = "#10b981";
       dotEl.style.boxShadow = "0 0 8px #10b981";
     }
   } else {
-    textEl.textContent = "Mode Offline (Lokal)";
+    textEl.textContent = "Mode Offline (Tertunda)";
     if (dotEl) {
       dotEl.style.background = "#f59e0b";
       dotEl.style.boxShadow = "0 0 8px #f59e0b";
@@ -393,32 +306,34 @@ function updateCloudStatusPill(stateOverride) {
   }
 }
 
-function withTimeout(promise, ms, errorMessage) {
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error(errorMessage)), ms))
-  ]);
+function withTimeout(promise, ms, errMsg) {
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(errMsg || "Koneksi timeout.")), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }
 
 function selectLoginRole(role) {
   selectedLoginRole = role === "pelatih" ? "pelatih" : "admin";
-  showLoginError("");
-
   document.querySelectorAll(".login-role-tab").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.role === selectedLoginRole);
   });
 
   const adminPanel = document.getElementById("login-panel-admin");
-  const pelatihPanel = document.getElementById("login-panel-pelatih");
+  const coachPanel = document.getElementById("login-panel-pelatih");
   if (adminPanel) adminPanel.style.display = selectedLoginRole === "admin" ? "block" : "none";
-  if (pelatihPanel) pelatihPanel.style.display = selectedLoginRole === "pelatih" ? "block" : "none";
+  if (coachPanel) coachPanel.style.display = selectedLoginRole === "pelatih" ? "block" : "none";
 
+  showLoginError("");
   if (selectedLoginRole === "admin") {
-    const uInput = document.getElementById("login-username");
-    if (uInput) setTimeout(() => uInput.focus(), 60);
+    const emailInput = document.getElementById("login-email");
+    if (emailInput) setTimeout(() => emailInput.focus(), 60);
   } else {
-    const cInput = document.getElementById("login-coach-name");
-    if (cInput) setTimeout(() => cInput.focus(), 60);
+    const cEmailInput = document.getElementById("login-coach-email");
+    if (cEmailInput) setTimeout(() => cEmailInput.focus(), 60);
   }
 }
 
@@ -434,53 +349,229 @@ function showLoginError(msg) {
   box.style.display = "block";
 }
 
-function setLoginSubmitting(submitting) {
-  const btn = document.getElementById("login-submit-btn");
+function setLoginSubmitting(roleType, submitting) {
+  const btnId = roleType === "pelatih" ? "login-coach-submit-btn" : "login-submit-btn";
+  const btn = document.getElementById(btnId);
   if (!btn) return;
   btn.disabled = submitting;
-  btn.textContent = submitting ? "Memverifikasi Akun..." : "🔓 Masuk sebagai Admin";
+  if (roleType === "pelatih") {
+    btn.textContent = submitting ? "Memverifikasi Akun Pelatih..." : "🏊 Masuk ke Absensi Latihan";
+  } else {
+    btn.textContent = submitting ? "Memverifikasi Akun..." : "🔓 Masuk sebagai Admin";
+  }
 }
 
-function togglePasswordVisibility() {
-  const input = document.getElementById("login-password");
-  const btn = document.getElementById("login-toggle-pw");
+function togglePasswordVisibility(inputId = "login-password", btnId = "login-toggle-pw") {
+  const input = document.getElementById(inputId);
+  const btn = document.getElementById(btnId);
   if (!input || !btn) return;
   const show = input.type === "password";
   input.type = show ? "text" : "password";
   btn.textContent = show ? "🙈" : "👁️";
 }
 
+function checkLoginRateLimit() {
+  const now = Date.now();
+  if (loginRateLimitState.lockedUntil > now) {
+    const secs = Math.ceil((loginRateLimitState.lockedUntil - now) / 1000);
+    throw new Error(`Terlalu banyak percobaan gagal. Tunggu ${secs} detik sebelum mencoba lagi.`);
+  }
+}
+
+function recordLoginFailure() {
+  loginRateLimitState.failures += 1;
+  if (loginRateLimitState.failures >= 5) {
+    const backoffMs = Math.min(120000, 15000 * Math.pow(2, loginRateLimitState.failures - 5));
+    loginRateLimitState.lockedUntil = Date.now() + backoffMs;
+  }
+}
+
+function resetLoginRateLimit() {
+  loginRateLimitState.failures = 0;
+  loginRateLimitState.lockedUntil = 0;
+}
+
+function mapFirebaseAuthErrorMessage(err) {
+  const code = (err && err.code) || "";
+  if (code === "auth/invalid-email") return "Format email tidak valid.";
+  if (code === "auth/user-disabled") return "Akun ini telah dinonaktifkan oleh administrator.";
+  if (code === "auth/user-not-found" || code === "auth/wrong-password" || code === "auth/invalid-credential") {
+    return "Email atau password salah.";
+  }
+  if (code === "auth/too-many-requests") {
+    return "Terlalu banyak percobaan login gagal dari perangkat ini. Coba beberapa saat lagi.";
+  }
+  if (code === "auth/network-request-failed") {
+    return "Koneksi internet bermasalah. Pastikan terhubung ke internet untuk verifikasi login.";
+  }
+  if (code === "auth/operation-not-supported-in-this-environment") {
+    return "Browser tidak mengizinkan Firebase Auth pada mode file://. Jalankan melalui Buka_Aplikasi.bat atau URL HTTPS.";
+  }
+  return (err && err.message) || "Gagal melakukan autentikasi.";
+}
+
+async function resolveUserRoleFromServer(user) {
+  if (!user || !user.uid || !firebaseDb) return null;
+
+  let adminSnap = null;
+  try {
+    adminSnap = await withTimeout(
+      firebaseDb.ref(`${SECURITY_ADMINS_PATH}/${user.uid}`).once("value"),
+      6000,
+      "Timeout verifikasi hak akses Admin."
+    );
+  } catch (err) {
+    if (err && /permission_denied/i.test(err.message || "")) {
+      throw new Error("Akses database ditolak oleh Firebase Rules. Pastikan UID akun sudah didaftarkan di node aquaSpartanSecurity dan Rules telah dipublikasikan.");
+    }
+    throw err;
+  }
+
+  const adminVal = adminSnap && adminSnap.val();
+  if (adminVal && adminVal.active === true) {
+    return {
+      roleType: "admin",
+      profile: {
+        uid: user.uid,
+        email: user.email || adminVal.email || "",
+        displayName: String(adminVal.displayName || user.displayName || user.email || "Admin").trim(),
+        role: String(adminVal.role || "Admin").trim()
+      }
+    };
+  }
+
+  let coachSnap = null;
+  try {
+    coachSnap = await withTimeout(
+      firebaseDb.ref(`${SECURITY_COACHES_PATH}/${user.uid}`).once("value"),
+      6000,
+      "Timeout verifikasi hak akses Pelatih."
+    );
+  } catch (err) {
+    if (err && /permission_denied/i.test(err.message || "")) {
+      return null;
+    }
+    throw err;
+  }
+
+  const coachVal = coachSnap && coachSnap.val();
+  if (coachVal && coachVal.active === true) {
+    return {
+      roleType: "pelatih",
+      profile: {
+        uid: user.uid,
+        email: user.email || coachVal.email || "",
+        displayName: String(coachVal.displayName || user.displayName || "Pelatih").trim(),
+        phone: String(coachVal.phone || "").trim(),
+        role: "Pelatih"
+      }
+    };
+  }
+
+  return null;
+}
+
+function buildVerifiedSession(roleInfo, extra = {}) {
+  const devId = getOrCreateDeviceId();
+  const now = Date.now();
+  const p = roleInfo.profile;
+  let storedLogId = extra.coachLogId || "";
+  let storedLogDate = extra.coachLoginDate || "";
+  let hasCoachLogEntry = Boolean(extra.hasCoachLogEntry);
+
+  if (roleInfo.roleType === "pelatih" && !storedLogId) {
+    try {
+      const savedTabLog = sessionStorage.getItem(`AS_COACH_TAB_LOG_${p.uid}`);
+      if (savedTabLog) {
+        const parsed = JSON.parse(savedTabLog);
+        const today = typeof getLocalDateStr === "function" ? getLocalDateStr(now) : new Date(now).toISOString().slice(0, 10);
+        if (parsed && parsed.id && parsed.date === today) {
+          storedLogId = parsed.id;
+          storedLogDate = parsed.date;
+          hasCoachLogEntry = true;
+        }
+      }
+    } catch (e) {}
+  } else if (roleInfo.roleType === "pelatih" && storedLogId && hasCoachLogEntry) {
+    try {
+      sessionStorage.setItem(`AS_COACH_TAB_LOG_${p.uid}`, JSON.stringify({
+        id: storedLogId,
+        date: storedLogDate
+      }));
+    } catch (e) {}
+  }
+
+  return {
+    roleType: roleInfo.roleType,
+    uid: p.uid,
+    accountId: p.uid,
+    email: p.email,
+    displayName: p.displayName,
+    coachPhone: p.phone || "",
+    role: p.role,
+    deviceId: devId,
+    deviceLabel: getDeviceLabel(),
+    coachLogId: storedLogId,
+    coachLoginDate: storedLogDate,
+    hasCoachLogEntry,
+    loginAt: now
+  };
+}
+
 async function handleAdminLoginSubmit(event) {
   event.preventDefault();
   showLoginError("");
 
-  const username = document.getElementById("login-username")?.value || "";
+  const email = (document.getElementById("login-email")?.value || "").trim();
   const password = document.getElementById("login-password")?.value || "";
-
-  const acc = findAccount(username);
-  if (!acc || !verifyPassword(acc, password)) {
-    showLoginError("Username atau password Admin salah. Gunakan salah satu dari 4 akun resmi.");
+  if (!email || !password) {
+    showLoginError("Masukkan Email Admin dan Password.");
     return;
   }
 
-  setLoginSubmitting(true);
+  setLoginSubmitting("admin", true);
+  isManualLoginInProgress = true;
   try {
+    checkLoginRateLimit();
+    await ensureFirebaseReady();
+    await firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
+
+    const cred = await withTimeout(
+      firebaseAuth.signInWithEmailAndPassword(email, password),
+      10000,
+      "Timeout login Firebase Auth."
+    );
+    const user = cred && cred.user;
+    const roleInfo = await resolveUserRoleFromServer(user);
+
+    if (!roleInfo) {
+      await firebaseAuth.signOut();
+      throw new Error("Akun ini tidak terdaftar atau dinonaktifkan di daftar Admin/Pelatih (aquaSpartanSecurity).");
+    }
+    if (roleInfo.roleType !== "admin") {
+      await firebaseAuth.signOut();
+      throw new Error("Akun ini berstatus Pelatih. Silakan masuk melalui tab login Pelatih.");
+    }
+
+    resetLoginRateLimit();
     const devId = getOrCreateDeviceId();
     const now = Date.now();
     const cachedLoc = (typeof latestDetectedLocation !== "undefined" && latestDetectedLocation) ? latestDetectedLocation : null;
+    const safeMapUrl = (typeof sanitizeSafeMapUrl === "function" && cachedLoc) ? sanitizeSafeMapUrl(cachedLoc.mapUrl) : "";
+
     try {
-      const db = await withTimeout(ensureFirebaseReady(), 4500, "Timeout koneksi Firebase.");
       await withTimeout(
-        db.ref(`${ADMIN_DEVICES_PATH}/${acc.id}__${devId}`).set({
-          accountId: acc.id,
-          username: acc.username,
-          displayName: acc.displayName,
-          role: acc.role,
+        firebaseDb.ref(`${ADMIN_DEVICES_PATH}/${user.uid}__${devId}`).set({
+          uid: user.uid,
+          accountId: user.uid,
+          email: roleInfo.profile.email,
+          displayName: roleInfo.profile.displayName,
+          role: roleInfo.profile.role,
           deviceId: devId,
           deviceLabel: getDeviceLabel(),
           locationText: (cachedLoc && cachedLoc.locationText) || "Mendeteksi lokasi...",
           locationSource: (cachedLoc && cachedLoc.source) || "",
-          mapUrl: (cachedLoc && cachedLoc.mapUrl) || "",
+          mapUrl: safeMapUrl,
           latitude: (cachedLoc && cachedLoc.latitude !== undefined) ? cachedLoc.latitude : null,
           longitude: (cachedLoc && cachedLoc.longitude !== undefined) ? cachedLoc.longitude : null,
           loginAt: now,
@@ -490,67 +581,94 @@ async function handleAdminLoginSubmit(event) {
         "Timeout pencatatan perangkat Admin."
       );
     } catch (cloudErr) {
-      console.warn("Multi-device Admin registration deferred:", cloudErr.message);
+      console.warn("Admin device registration skipped:", cloudErr.message);
     }
 
-    const session = saveAdminSession(acc);
+    const session = buildVerifiedSession(roleInfo);
+    activeVerifiedSession = session;
     unlockAppShell(session);
     if (typeof syncAdminDeviceLocation === "function") {
-      syncAdminDeviceLocation(acc.id, devId);
+      syncAdminDeviceLocation(user.uid, devId);
     }
-    showToast(`Selamat datang, ${acc.displayName}! Mode Admin multi-perangkat aktif.`, "success");
+    if (typeof showToast === "function") {
+      showToast(`Selamat datang, ${session.displayName}! Sesi Admin terverifikasi.`, "success");
+    }
   } catch (err) {
-    showLoginError(err.message || "Gagal login Admin.");
+    recordLoginFailure();
+    showLoginError(mapFirebaseAuthErrorMessage(err));
   } finally {
-    setLoginSubmitting(false);
+    isManualLoginInProgress = false;
+    setLoginSubmitting("admin", false);
   }
 }
 
-function handleCoachLoginSubmit(event) {
+async function handleCoachLoginSubmit(event) {
   if (event) event.preventDefault();
   showLoginError("");
 
-  const coachInput = document.getElementById("login-coach-name");
-  const phoneInput = document.getElementById("login-coach-phone");
-  const coachName = coachInput ? coachInput.value.trim() : "";
-  const coachPhone = phoneInput ? phoneInput.value.trim() : "";
-
-  if (!coachName) {
-    showLoginError("Harap masukkan Nama Pelatih / Coach terlebih dahulu agar tercatat di monitor Admin.");
-    if (coachInput) coachInput.focus();
+  const email = (document.getElementById("login-coach-email")?.value || "").trim();
+  const password = document.getElementById("login-coach-password")?.value || "";
+  if (!email || !password) {
+    showLoginError("Masukkan Email Pelatih dan Password yang diberikan Admin.");
     return;
   }
 
-  const phoneDigits = coachPhone.replace(/[^0-9]/g, "");
-  if (phoneDigits.length < 8) {
-    showLoginError("Harap masukkan Nomor WhatsApp Pelatih yang valid agar Admin bisa mengirim pengingat via WA.");
-    if (phoneInput) phoneInput.focus();
-    return;
-  }
-
+  setLoginSubmitting("pelatih", true);
+  isManualLoginInProgress = true;
   try {
-    localStorage.setItem(COACH_PROFILE_KEY, JSON.stringify({ coachName, coachPhone }));
-  } catch (e) {}
+    checkLoginRateLimit();
+    await ensureFirebaseReady();
+    await firebaseAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL);
 
-  const logEntry = (typeof createCoachLoginRecord === "function") ? createCoachLoginRecord(coachName, coachPhone) : null;
-  const session = saveCoachSession(
-    coachName,
-    logEntry ? logEntry.id : "",
-    logEntry ? logEntry.loginDate : "",
-    coachPhone
-  );
+    const cred = await withTimeout(
+      firebaseAuth.signInWithEmailAndPassword(email, password),
+      10000,
+      "Timeout login Firebase Auth."
+    );
+    const user = cred && cred.user;
+    const roleInfo = await resolveUserRoleFromServer(user);
 
-  if (logEntry && typeof savePendingCoachLoginLog === "function") {
-    savePendingCoachLoginLog(logEntry);
+    if (!roleInfo) {
+      await firebaseAuth.signOut();
+      throw new Error("Akun Pelatih belum terdaftar atau telah dinonaktifkan oleh Admin.");
+    }
+    if (roleInfo.roleType !== "pelatih") {
+      await firebaseAuth.signOut();
+      throw new Error("Akun ini terdaftar sebagai Admin. Silakan masuk melalui tab Admin.");
+    }
+
+    resetLoginRateLimit();
+    const logEntry = (typeof createCoachLoginRecord === "function")
+      ? createCoachLoginRecord(roleInfo.profile.displayName, roleInfo.profile.phone, user.uid)
+      : null;
+
+    const session = buildVerifiedSession(roleInfo, {
+      coachLogId: logEntry ? logEntry.id : "",
+      coachLoginDate: logEntry ? logEntry.loginDate : "",
+      hasCoachLogEntry: Boolean(logEntry)
+    });
+    activeVerifiedSession = session;
+
+    if (logEntry && typeof savePendingCoachLoginLog === "function") {
+      savePendingCoachLoginLog(logEntry);
+    }
+
+    unlockAppShell(session, { showCoachCheckin: true, logEntry });
+
+    if (logEntry && typeof startCoachLocationAndLogSync === "function") {
+      startCoachLocationAndLogSync(logEntry);
+    }
+
+    if (typeof showToast === "function") {
+      showToast(`Selamat datang, ${session.displayName}! Absen masuk tercatat.`, "success");
+    }
+  } catch (err) {
+    recordLoginFailure();
+    showLoginError(mapFirebaseAuthErrorMessage(err));
+  } finally {
+    isManualLoginInProgress = false;
+    setLoginSubmitting("pelatih", false);
   }
-
-  unlockAppShell(session, { showCoachCheckin: true, logEntry });
-
-  if (logEntry && typeof startCoachLocationAndLogSync === "function") {
-    startCoachLocationAndLogSync(logEntry);
-  }
-
-  showToast(`Selamat, ${session.displayName}! Anda berhasil absen masuk.`, "success");
 }
 
 function updateLoggedUserUI(session) {
@@ -562,7 +680,7 @@ function updateLoggedUserUI(session) {
   const isAdmin = session.roleType === "admin";
 
   if (nameEl) {
-    nameEl.textContent = session.displayName || session.username;
+    nameEl.textContent = session.displayName || session.email;
   }
   if (iconEl) {
     iconEl.textContent = isAdmin ? "🛡️" : "🏊";
@@ -574,7 +692,7 @@ function updateLoggedUserUI(session) {
 }
 
 function applyRoleVisibility(session) {
-  const isAdmin = session && session.roleType === "admin";
+  const isAdmin = Boolean(session && session.roleType === "admin");
   document.body.classList.toggle("role-admin", isAdmin);
   document.body.classList.toggle("role-pelatih", !isAdmin);
 
@@ -596,7 +714,6 @@ function unlockAppShell(session, opts = {}) {
     if (typeof renderAllViews === "function") renderAllViews();
     if (typeof switchTab === "function") switchTab("dashboard");
   } else {
-    // Pelatih mode: load only attendance & minimal student info without exposing payments/admin data
     if (typeof initCoachLocalCache === "function") initCoachLocalCache();
     if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
     if (typeof renderAttendance === "function") renderAttendance();
@@ -611,25 +728,60 @@ function unlockAppShell(session, opts = {}) {
   startFirebaseRealtimeSync();
 }
 
-function forceLogout(reason) {
-  clearLocalSession();
-  isSyncAttached = false;
+function detachAllFirebaseListeners() {
+  isAdminSyncAttached = false;
+  isCoachSyncAttached = false;
   isDeviceWatchAttached = false;
+  if (adminRefreshTimer) {
+    clearTimeout(adminRefreshTimer);
+    adminRefreshTimer = null;
+  }
+  lastMirroredRosterJson = "";
+  lastMirroredClubName = "";
 
   if (typeof detachCoachMonitorListeners === "function") {
     detachCoachMonitorListeners();
   }
 
   if (firebaseDb) {
-    firebaseDb.ref(FIREBASE_ROOT_PATH).off();
+    firebaseDb.ref(`${FIREBASE_ROOT_PATH}/settings`).off();
+    firebaseDb.ref(`${FIREBASE_ROOT_PATH}/packages`).off();
+    firebaseDb.ref(`${FIREBASE_ROOT_PATH}/students`).off();
+    firebaseDb.ref(`${FIREBASE_ROOT_PATH}/payments`).off();
+    firebaseDb.ref(ATTENDANCE_PATH).off();
+    firebaseDb.ref(CLUB_PUBLIC_PATH).off();
+    firebaseDb.ref(COACH_ROSTER_PATH).off();
     firebaseDb.ref(ADMIN_DEVICES_PATH).off();
     firebaseDb.ref(COACH_LOGINS_PATH).off();
     firebaseDb.ref(COACH_CONTACTS_PATH).off();
     firebaseDb.ref(COACH_NOTIFICATIONS_PATH).off();
     firebaseDb.ref(WA_GATEWAY_PATH).off();
+    firebaseDb.ref(SECURITY_ADMINS_PATH).off();
+    firebaseDb.ref(SECURITY_COACHES_PATH).off();
   }
+}
 
-  // Clear sensitive state from memory when locking
+async function forceLogout(reason) {
+  activeVerifiedSession = null;
+  latestDeviceLocks = {};
+  latestAdminProfiles = {};
+  latestCoachAccounts = {};
+  syncMeta.hasLoadedRemote = false;
+
+  detachAllFirebaseListeners();
+
+  try {
+    if (firebaseAuth && firebaseAuth.currentUser) {
+      await firebaseAuth.signOut();
+    }
+  } catch (e) {}
+
+  try {
+    localStorage.removeItem(PENDING_SYNC_KEY);
+    localStorage.removeItem(PENDING_ATTENDANCE_SYNC_KEY);
+    localStorage.removeItem(PENDING_COACH_LOGIN_KEY);
+  } catch (e) {}
+
   if (typeof resetMemoryStateForLock === "function") {
     resetMemoryStateForLock();
   }
@@ -638,6 +790,9 @@ function forceLogout(reason) {
   document.body.classList.add("auth-locked");
   const pwInput = document.getElementById("login-password");
   if (pwInput) pwInput.value = "";
+  const coachPwInput = document.getElementById("login-coach-password");
+  if (coachPwInput) coachPwInput.value = "";
+
   showLoginError(reason || "");
   if (typeof detectLocationOnLoginScreen === "function") {
     detectLocationOnLoginScreen(false);
@@ -648,7 +803,7 @@ function handleLogoutClick() {
   const session = getActiveSession();
   const isAdmin = session && session.roleType === "admin";
   const msg = isAdmin
-    ? "Keluar dari sesi Admin di perangkat ini?\nAnda tetap dapat masuk kembali dari perangkat mana saja."
+    ? "Keluar dari sesi Admin di perangkat ini? Cache lokal akan dibersihkan demi keamanan."
     : "Keluar dari Mode Pelatih dan kembali ke halaman Login?";
   if (confirm(msg)) {
     forceLogout("");
@@ -666,125 +821,63 @@ function normalizeArray(val, fallback = []) {
   return Array.isArray(fallback) ? fallback : [];
 }
 
-function applyRemoteFirebaseData(remote) {
-  if (!remote || typeof remote !== "object") return;
-  const session = getActiveSession();
-  if (!session) return;
+function normalizeAttendanceCollection(val) {
+  if (!val) return [];
+  const entries = Array.isArray(val)
+    ? val.map((item, idx) => [String(idx), item])
+    : (typeof val === "object" ? Object.entries(val) : []);
 
-  const clientId = getOrCreateClientId();
-  const remoteSeq = Number(remote.writeSeq) || 0;
-  syncMeta.writeSeq = Math.max(syncMeta.writeSeq, remoteSeq);
-
-  // Skip redundant full re-render on exact self-echo
-  if (
-    syncMeta.hasLoadedRemote &&
-    remote.updatedBy === clientId &&
-    remoteSeq === syncMeta.lastLocalWriteSeq
-  ) {
-    updateCloudStatusPill();
-    return;
-  }
-
-  const baseSettings = (typeof DEFAULT_STATE !== "undefined" && DEFAULT_STATE.settings) ? DEFAULT_STATE.settings : {};
-  const rawSettings = remote.settings || {};
-  const resolveLogo = (val) => (typeof getClubLogoSrc === "function" ? getClubLogoSrc(val) : (val || "assets/logo.png"));
-
-  if (session.roleType === "pelatih") {
-    // Pelatih mode: ONLY store non-financial club header, active student attendance info, and attendance records
-    appState.settings = {
-      clubName: rawSettings.clubName || baseSettings.clubName || "Aqua Spartan Swimming Club",
-      logo: resolveLogo(rawSettings.logo)
-    };
-    appState.packages = [];
-    appState.payments = [];
-    appState.students = normalizeArray(remote.students, []).map(s => ({
-      id: s.id,
-      name: typeof formatIndonesianProperName === "function" ? formatIndonesianProperName(s.name) : s.name,
-      pkg: s.pkg,
-      schedule: typeof formatIndonesianSchedule === "function" ? formatIndonesianSchedule(s.schedule) : s.schedule,
-      status: s.status
-    }));
-    if (typeof sortStudentsByIdAsc === "function") {
-      sortStudentsByIdAsc(appState.students);
-    }
-    appState.attendance = normalizeArray(remote.attendance, []).map(item => ({
-      date: item.date || "",
-      session: item.session || "Sore 16.00",
-      coach: item.coach || "",
+  const deduped = new Map();
+  entries.forEach(([key, item]) => {
+    if (!item || typeof item !== "object" || !item.date || !item.session) return;
+    const normalized = {
+      _fbKey: key,
+      date: String(item.date || ""),
+      session: String(item.session || "Sore 16.00"),
+      coach: String(item.coach || ""),
+      coachUid: String(item.coachUid || ""),
+      updatedAt: Number(item.updatedAt) || 0,
       records: (item.records && typeof item.records === "object") ? item.records : {}
-    }));
+    };
+    const canonical = makeAttendanceSessionKey(normalized.date, normalized.session);
+    const existing = deduped.get(canonical);
+    if (!existing || normalized.updatedAt >= existing.updatedAt) {
+      deduped.set(canonical, normalized);
+    }
+  });
 
-    syncMeta.hasLoadedRemote = true;
-    if (typeof saveCoachLocalCache === "function") saveCoachLocalCache();
-    updateCloudStatusPill();
+  return Array.from(deduped.values()).sort((a, b) =>
+    b.date.localeCompare(a.date) || a.session.localeCompare(b.session)
+  );
+}
+
+function scheduleAdminUiRefresh() {
+  if (adminRefreshTimer) clearTimeout(adminRefreshTimer);
+  adminRefreshTimer = setTimeout(() => {
+    if (!isAdminRole()) return;
     if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
-    if (typeof renderAttendance === "function") renderAttendance();
-    return;
-  }
+    if (typeof renderAllViews === "function") {
+      const activeEl = document.activeElement;
+      const isEditingSettings = activeEl && activeEl.closest && activeEl.closest("#tab-settings");
+      renderAllViews({ skipSettingsInputs: !!isEditingSettings });
+    }
+  }, 40);
+}
 
-  // Admin mode: full business state sync
-  const mergedSettings = Object.assign({}, baseSettings, rawSettings);
-  mergedSettings.logo = resolveLogo(rawSettings.logo);
-  let shouldSyncRestoredPool = false;
-  if (!rawSettings.poolRestoreVersion) {
-    const offPool = typeof DEFAULT_OFFICIAL_POOL !== "undefined" ? DEFAULT_OFFICIAL_POOL : null;
-    const drifted = offPool && (
-      mergedSettings.poolAddress !== offPool.poolAddress ||
-      Number(mergedSettings.poolLat) !== offPool.poolLat ||
-      Number(mergedSettings.poolLng) !== offPool.poolLng
-    );
+function applyAdminSettingsFromRemote(rawSettings) {
+  const baseSettings = (typeof DEFAULT_STATE !== "undefined" && DEFAULT_STATE.settings) ? DEFAULT_STATE.settings : {};
+  const resolveLogo = (val) => (typeof getClubLogoSrc === "function" ? getClubLogoSrc(val) : (val || "assets/logo.png"));
+  const mergedSettings = Object.assign({}, baseSettings, rawSettings || {});
+  mergedSettings.logo = resolveLogo(rawSettings && rawSettings.logo);
+
+  if (!rawSettings || !rawSettings.poolRestoreVersion) {
     if (typeof restoreOfficialPoolDefaultsToObj === "function") {
       restoreOfficialPoolDefaultsToObj(mergedSettings);
-      shouldSyncRestoredPool = Boolean(drifted);
-    } else if (typeof applyPoolLocationDefaults === "function") {
-      applyPoolLocationDefaults(mergedSettings);
     }
   } else if (typeof applyPoolLocationDefaults === "function") {
     applyPoolLocationDefaults(mergedSettings);
   }
-
-  const defaultPackages = (typeof DEFAULT_STATE !== "undefined" && DEFAULT_STATE.packages) ? DEFAULT_STATE.packages : [];
-
   appState.settings = mergedSettings;
-  appState.packages = normalizeArray(remote.packages, defaultPackages);
-  if (appState.packages.length === 0 && defaultPackages.length > 0) {
-    appState.packages = JSON.parse(JSON.stringify(defaultPackages));
-  }
-  appState.students = normalizeArray(remote.students, []);
-  appState.payments = normalizeArray(remote.payments, []);
-  appState.attendance = normalizeArray(remote.attendance, []).map(item => ({
-    date: item.date || "",
-    session: item.session || "Sore 16.00",
-    coach: item.coach || "",
-    records: (item.records && typeof item.records === "object") ? item.records : {}
-  }));
-  const shouldSyncNormalizedNames = typeof normalizeStudentList === "function"
-    ? normalizeStudentList(appState.students)
-    : false;
-  if (typeof sortStudentsByIdAsc === "function") {
-    sortStudentsByIdAsc(appState.students);
-  }
-
-  syncMeta.hasLoadedRemote = true;
-  try { localStorage.setItem("AQUA_SPARTAN_CLOUD_JOINED", "1"); } catch (e) {}
-  if (typeof saveLocalOnlyState === "function") {
-    saveLocalOnlyState();
-  }
-  updateCloudStatusPill();
-
-  if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
-  if (typeof renderAllViews === "function") {
-    const activeEl = document.activeElement;
-    const isEditingSettings = activeEl && activeEl.closest && activeEl.closest("#tab-settings");
-    renderAllViews({ skipSettingsInputs: !!isEditingSettings });
-  }
-  if ((shouldSyncRestoredPool || shouldSyncNormalizedNames) && typeof pushStateToFirebase === "function") {
-    setTimeout(() => {
-      if (typeof isAdminRole === "function" && isAdminRole()) {
-        pushStateToFirebase();
-      }
-    }, 150);
-  }
 }
 
 async function startFirebaseRealtimeSync() {
@@ -799,16 +892,25 @@ async function startFirebaseRealtimeSync() {
       if (!isDeviceWatchAttached) {
         isDeviceWatchAttached = true;
 
-        db.ref(ADMIN_DEVICES_PATH).on("value", (snap) => {
-          latestDeviceLocks = snap.val() || {};
-          if (typeof renderDeviceLocksPanel === "function") {
-            renderDeviceLocksPanel();
-          }
+        db.ref(SECURITY_ADMINS_PATH).on("value", (snap) => {
+          latestAdminProfiles = snap.val() || {};
+          renderDeviceLocksPanel();
         });
 
-        db.ref(`${ADMIN_DEVICES_PATH}/${session.accountId}__${devId}`).update({
-          accountId: session.accountId,
-          username: session.username,
+        db.ref(SECURITY_COACHES_PATH).on("value", (snap) => {
+          latestCoachAccounts = snap.val() || {};
+          renderCoachAccountsPanel();
+        });
+
+        db.ref(ADMIN_DEVICES_PATH).on("value", (snap) => {
+          latestDeviceLocks = snap.val() || {};
+          renderDeviceLocksPanel();
+        });
+
+        db.ref(`${ADMIN_DEVICES_PATH}/${session.uid}__${devId}`).update({
+          uid: session.uid,
+          accountId: session.uid,
+          email: session.email,
           displayName: session.displayName,
           role: session.role,
           deviceId: devId,
@@ -820,30 +922,117 @@ async function startFirebaseRealtimeSync() {
       if (typeof attachAdminMonitorListeners === "function") {
         attachAdminMonitorListeners(db);
       }
-    } else if (session.roleType === "pelatih") {
-      if (typeof flushPendingCoachLoginLog === "function") {
-        flushPendingCoachLoginLog();
+
+      if (!isAdminSyncAttached) {
+        isAdminSyncAttached = true;
+
+        db.ref(`${FIREBASE_ROOT_PATH}/settings`).on("value", (snap) => {
+          if (!isAdminRole()) return;
+          applyAdminSettingsFromRemote(snap.val() || {});
+          syncMeta.hasLoadedRemote = true;
+          if (typeof saveLocalOnlyState === "function") saveLocalOnlyState();
+          updateCloudStatusPill();
+          scheduleAdminUiRefresh();
+          const cName = (appState.settings && appState.settings.clubName) || "Aqua Spartan Swimming Club";
+          if (firebaseDb && isFirebaseConnected && cName !== lastMirroredClubName) {
+            lastMirroredClubName = cName;
+            firebaseDb.ref(CLUB_PUBLIC_PATH).set({ clubName: cName, updatedAt: Date.now() }).catch(() => {});
+          }
+        });
+
+        db.ref(`${FIREBASE_ROOT_PATH}/packages`).on("value", (snap) => {
+          if (!isAdminRole()) return;
+          const defaultPackages = (typeof DEFAULT_STATE !== "undefined" && DEFAULT_STATE.packages) ? DEFAULT_STATE.packages : [];
+          const pkgs = normalizeArray(snap.val(), defaultPackages);
+          appState.packages = pkgs.length > 0 ? pkgs : JSON.parse(JSON.stringify(defaultPackages));
+          syncMeta.hasLoadedRemote = true;
+          if (typeof saveLocalOnlyState === "function") saveLocalOnlyState();
+          scheduleAdminUiRefresh();
+        });
+
+        db.ref(`${FIREBASE_ROOT_PATH}/students`).on("value", (snap) => {
+          if (!isAdminRole()) return;
+          appState.students = normalizeArray(snap.val(), []);
+          if (typeof normalizeStudentList === "function") normalizeStudentList(appState.students);
+          if (typeof sortStudentsByIdAsc === "function") sortStudentsByIdAsc(appState.students);
+          syncMeta.hasLoadedRemote = true;
+          if (typeof saveLocalOnlyState === "function") saveLocalOnlyState();
+          scheduleAdminUiRefresh();
+          // Keep sanitized coachRoster mirrored automatically when changed
+          if (firebaseDb && isFirebaseConnected) {
+            const roster = buildSanitizedCoachRoster(appState.students);
+            const rosterJson = JSON.stringify(roster);
+            if (rosterJson !== lastMirroredRosterJson) {
+              lastMirroredRosterJson = rosterJson;
+              firebaseDb.ref(COACH_ROSTER_PATH).set(roster).catch(() => {});
+            }
+          }
+        });
+
+        db.ref(`${FIREBASE_ROOT_PATH}/payments`).on("value", (snap) => {
+          if (!isAdminRole()) return;
+          appState.payments = normalizeArray(snap.val(), []);
+          syncMeta.hasLoadedRemote = true;
+          if (typeof saveLocalOnlyState === "function") saveLocalOnlyState();
+          scheduleAdminUiRefresh();
+        });
+
+        db.ref(ATTENDANCE_PATH).on("value", (snap) => {
+          if (!isAdminRole()) return;
+          appState.attendance = normalizeAttendanceCollection(snap.val());
+          syncMeta.hasLoadedRemote = true;
+          if (typeof saveLocalOnlyState === "function") saveLocalOnlyState();
+          scheduleAdminUiRefresh();
+        });
       }
-      if (session.coachLoginDate && session.coachLogId) {
-        db.ref(`${COACH_LOGINS_PATH}/${session.coachLoginDate}/${session.coachLogId}/lastSeenAt`).set(Date.now()).catch(() => {});
-      }
+      return;
     }
 
-    if (!isSyncAttached) {
-      isSyncAttached = true;
-      db.ref(FIREBASE_ROOT_PATH).on("value", (snap) => {
-        const data = snap.val();
-        if (data === null) {
-          if (session.roleType === "admin" && !syncMeta.hasLoadedRemote && typeof DEFAULT_STATE !== "undefined") {
-            appState = Object.assign(JSON.parse(JSON.stringify(DEFAULT_STATE)), { activeMonth: appState.activeMonth });
-            syncMeta.hasLoadedRemote = true;
-            pushStateToFirebase();
-          }
-          return;
-        }
-        applyRemoteFirebaseData(data);
-      }, (err) => {
-        console.warn("Firebase realtime read error:", err);
+    // PELATIH MODE: strictly scoped to non-sensitive nodes only
+    if (typeof flushPendingCoachLoginLog === "function") {
+      flushPendingCoachLoginLog();
+    }
+    if (session.hasCoachLogEntry && session.coachLoginDate && session.coachLogId) {
+      db.ref(`${COACH_LOGINS_PATH}/${session.coachLoginDate}/${session.coachLogId}`).update({
+        lastSeenAt: Date.now()
+      }).catch(() => {});
+    }
+
+    if (!isCoachSyncAttached) {
+      isCoachSyncAttached = true;
+
+      db.ref(CLUB_PUBLIC_PATH).on("value", (snap) => {
+        const pub = snap.val() || {};
+        appState.settings = {
+          clubName: pub.clubName || "Aqua Spartan Swimming Club",
+          logo: typeof getClubLogoSrc === "function" ? getClubLogoSrc() : "assets/logo.png"
+        };
+        appState.packages = [];
+        appState.payments = [];
+        if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
+      });
+
+      db.ref(COACH_ROSTER_PATH).on("value", (snap) => {
+        appState.students = normalizeArray(snap.val(), []).map(s => ({
+          id: String(s.id || ""),
+          name: typeof formatIndonesianProperName === "function" ? formatIndonesianProperName(s.name || "") : String(s.name || ""),
+          pkg: String(s.pkg || ""),
+          schedule: typeof formatIndonesianSchedule === "function" ? formatIndonesianSchedule(s.schedule || "") : String(s.schedule || ""),
+          status: String(s.status || "Aktif")
+        }));
+        if (typeof sortStudentsByIdAsc === "function") sortStudentsByIdAsc(appState.students);
+        syncMeta.hasLoadedRemote = true;
+        if (typeof saveCoachLocalCache === "function") saveCoachLocalCache();
+        updateCloudStatusPill();
+        if (typeof renderAttendance === "function") renderAttendance();
+      });
+
+      db.ref(ATTENDANCE_PATH).on("value", (snap) => {
+        appState.attendance = normalizeAttendanceCollection(snap.val());
+        syncMeta.hasLoadedRemote = true;
+        if (typeof saveCoachLocalCache === "function") saveCoachLocalCache();
+        updateCloudStatusPill();
+        if (typeof renderAttendance === "function") renderAttendance();
       });
     }
   } catch (err) {
@@ -879,14 +1068,20 @@ function pushStateToFirebase() {
     ? currentLogo
     : "";
 
+  const settingsPayload = Object.assign({}, appState.settings, { logo: storedLogo });
+  const studentsList = Array.isArray(appState.students) ? appState.students : [];
+
   const payload = {
-    settings: Object.assign({}, appState.settings, {
-      logo: storedLogo
-    }),
+    settings: settingsPayload,
+    clubPublic: {
+      clubName: settingsPayload.clubName || "Aqua Spartan Swimming Club",
+      updatedAt: Date.now()
+    },
     packages: Array.isArray(appState.packages) ? appState.packages : [],
-    students: Array.isArray(appState.students) ? appState.students : [],
+    students: studentsList,
+    coachRoster: buildSanitizedCoachRoster(studentsList),
     payments: Array.isArray(appState.payments) ? appState.payments : [],
-    attendance: Array.isArray(appState.attendance) ? appState.attendance : [],
+    attendance: serializeAttendanceForFirebase(appState.attendance),
     updatedAt: Date.now(),
     updatedBy: clientId,
     writeSeq: nextSeq
@@ -904,7 +1099,7 @@ function pushStateToFirebase() {
     });
 }
 
-function pushAttendanceOnlyToFirebase() {
+function pushAttendanceOnlyToFirebase(targetSession = null) {
   const session = getActiveSession();
   if (!session) return;
 
@@ -915,19 +1110,30 @@ function pushAttendanceOnlyToFirebase() {
   }
 
   updateCloudStatusPill("saving");
-  const clientId = getOrCreateClientId();
-  const nextSeq = Math.max(syncMeta.writeSeq, syncMeta.lastLocalWriteSeq) + 1;
-  syncMeta.writeSeq = nextSeq;
-  syncMeta.lastLocalWriteSeq = nextSeq;
+  const sessionsToSync = targetSession
+    ? [targetSession]
+    : (Array.isArray(appState.attendance) ? appState.attendance : []);
 
-  const payload = {
-    attendance: Array.isArray(appState.attendance) ? appState.attendance : [],
-    updatedAt: Date.now(),
-    updatedBy: clientId,
-    writeSeq: nextSeq
-  };
+  const writes = sessionsToSync.map(item => {
+    if (!item || !item.date || !item.session) return Promise.resolve();
+    const sessionKey = item._fbKey || makeAttendanceSessionKey(item.date, item.session);
+    const cleanPayload = {
+      date: String(item.date),
+      session: String(item.session),
+      coach: String(item.coach || session.displayName || "Pelatih"),
+      coachUid: session.uid,
+      updatedAt: Date.now(),
+      records: (item.records && typeof item.records === "object") ? item.records : {}
+    };
+    item._fbKey = sessionKey;
+    return firebaseDb.ref(`${ATTENDANCE_PATH}/${sessionKey}`).set(cleanPayload);
+  });
 
-  firebaseDb.ref(FIREBASE_ROOT_PATH).update(payload)
+  Promise.all(writes)
+    .then(() => firebaseDb.ref(ATTENDANCE_META_PATH).set({
+      updatedAt: Date.now(),
+      updatedBy: session.uid
+    }))
     .then(() => {
       localStorage.removeItem(PENDING_ATTENDANCE_SYNC_KEY);
       updateCloudStatusPill();
@@ -961,23 +1167,38 @@ function renderDeviceLocksPanel() {
   const countEl = document.getElementById("settings-device-count");
   if (!container) return;
 
+  const esc = typeof escapeHtml === "function"
+    ? escapeHtml
+    : (v) => String(v || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
   const devId = getOrCreateDeviceId();
   const deviceEntries = Object.entries(latestDeviceLocks || {})
     .filter(([, item]) => item && item.deviceId)
     .map(([key, item]) => Object.assign({ _key: key }, item));
 
   if (countEl) {
-    countEl.textContent = `${deviceEntries.length} Perangkat Terhubung (Multi-Device)`;
+    countEl.textContent = `${deviceEntries.length} Perangkat Terhubung`;
   }
 
-  container.innerHTML = AUTHORIZED_ACCOUNTS.map(acc => {
-    const accDevices = deviceEntries
-      .filter(d => d.accountId === acc.id)
-      .sort((a, b) => (Number(b.lastSeenAt) || 0) - (Number(a.lastSeenAt) || 0));
+  const adminList = Object.entries(latestAdminProfiles || {})
+    .filter(([, a]) => a && typeof a === "object")
+    .map(([uid, a]) => ({
+      uid,
+      displayName: a.displayName || a.email || uid,
+      email: a.email || "",
+      role: a.role || "Admin",
+      active: a.active === true
+    }));
 
-    const esc = (typeof escapeMonitorHtml === "function")
-      ? escapeMonitorHtml
-      : (v) => String(v || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+  if (adminList.length === 0) {
+    container.innerHTML = `<div style="font-size:0.8rem;color:var(--slate-500);">Belum ada profil Admin terdaftar di aquaSpartanSecurity/admins.</div>`;
+    return;
+  }
+
+  container.innerHTML = adminList.map(acc => {
+    const accDevices = deviceEntries
+      .filter(d => (d.uid || d.accountId) === acc.uid)
+      .sort((a, b) => (Number(b.lastSeenAt) || 0) - (Number(a.lastSeenAt) || 0));
 
     const devicesHtml = accDevices.length > 0
       ? accDevices.map(d => {
@@ -987,8 +1208,9 @@ function renderDeviceLocksPanel() {
             : `<span class="badge badge-package">🌐 Perangkat Aktif</span>`;
           const locText = String(d.locationText || d.placeName || "").trim();
           const locIcon = d.locationSource === "ip" ? "🌐" : "📍";
-          const mapLink = d.mapUrl
-            ? ` <a href="${esc(d.mapUrl)}" target="_blank" rel="noopener" style="color:var(--ocean-700);font-weight:700;text-decoration:underline;">Peta</a>`
+          const safeMap = typeof sanitizeSafeMapUrl === "function" ? sanitizeSafeMapUrl(d.mapUrl) : "";
+          const mapLink = safeMap
+            ? ` <a href="${esc(safeMap)}" target="_blank" rel="noopener noreferrer" style="color:var(--ocean-700);font-weight:700;text-decoration:underline;">Peta</a>`
             : "";
           const locLine = locText
             ? `<div style="font-size:0.72rem;color:var(--slate-500);margin-top:2px;">${locIcon} ${esc(locText)}${mapLink}</div>`
@@ -996,23 +1218,24 @@ function renderDeviceLocksPanel() {
           return `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--slate-200);flex-wrap:wrap;">
               <div style="font-size:0.76rem;color:var(--slate-600);">
-                ${badge} <strong>${esc(d.deviceLabel || "Perangkat")}</strong> • Aktif: ${formatTimeAgoShort(d.lastSeenAt || d.loginAt)}
+                ${badge} <strong>${esc(d.deviceLabel || "Perangkat")}</strong> • Aktif: ${esc(formatTimeAgoShort(d.lastSeenAt || d.loginAt))}
                 ${locLine}
               </div>
-              <button type="button" class="btn btn-sm btn-outline" onclick="releaseDeviceSlot('${d._key}')">
+              <button type="button" class="btn btn-sm btn-outline" data-device-key="${esc(d._key)}" onclick="releaseDeviceSlot(this.getAttribute('data-device-key'))">
                 Hapus Catatan
               </button>
             </div>
           `;
         }).join("")
-      : `<div style="font-size:0.76rem;color:var(--slate-500);margin-top:4px;">Belum ada perangkat tercatat • Bebas login dari perangkat mana saja</div>`;
+      : `<div style="font-size:0.76rem;color:var(--slate-500);margin-top:4px;">Belum ada perangkat tercatat</div>`;
 
     return `
       <div class="device-slot-row" style="display:block;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="color:var(--navy-950);">${acc.displayName}</strong>
-            <span class="badge badge-package" style="font-size:0.7rem;">${acc.role}</span>
+            <strong style="color:var(--navy-950);">${esc(acc.displayName)}</strong>
+            <span class="badge badge-package" style="font-size:0.7rem;">${esc(acc.role)}</span>
+            ${acc.active ? '' : '<span class="badge badge-unpaid" style="font-size:0.7rem;">Nonaktif</span>'}
           </div>
           <span style="font-size:0.74rem;color:var(--emerald-600);font-weight:700;">${accDevices.length} Perangkat</span>
         </div>
@@ -1023,8 +1246,8 @@ function renderDeviceLocksPanel() {
 }
 
 async function releaseDeviceSlot(entryKey) {
-  if (!entryKey) return;
-  if (!confirm("Hapus catatan perangkat ini dari daftar riwayat Pengaturan?\n(Akun tetap bisa login bebas di seluruh perangkat.)")) {
+  if (!requireAdminRole() || !entryKey) return;
+  if (!confirm("Hapus catatan perangkat ini dari daftar riwayat Pengaturan?")) {
     return;
   }
 
@@ -1035,9 +1258,187 @@ async function releaseDeviceSlot(entryKey) {
       7000,
       "Gagal menghapus catatan perangkat di Firebase."
     );
-    showToast("Catatan perangkat berhasil dihapus dari daftar.", "info");
+    if (typeof showToast === "function") showToast("Catatan perangkat berhasil dihapus.", "info");
   } catch (err) {
-    showToast(err.message || "Gagal menghapus catatan perangkat.", "error");
+    if (typeof showToast === "function") showToast(err.message || "Gagal menghapus catatan perangkat.", "error");
+  }
+}
+
+// =========================================================================
+// ADMIN: KELOLA AKUN PELATIH (CREATE / LINK UID / ACTIVATE / REVOKE)
+// =========================================================================
+function renderCoachAccountsPanel() {
+  const container = document.getElementById("coach-accounts-list");
+  if (!container) return;
+
+  const esc = typeof escapeHtml === "function"
+    ? escapeHtml
+    : (v) => String(v || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
+  const entries = Object.entries(latestCoachAccounts || {})
+    .filter(([, c]) => c && typeof c === "object")
+    .map(([uid, c]) => Object.assign({ uid }, c))
+    .sort((a, b) => (a.displayName || "").localeCompare(b.displayName || ""));
+
+  if (entries.length === 0) {
+    container.innerHTML = `<div style="font-size:0.8rem;color:var(--slate-500);padding:8px 0;">Belum ada akun Pelatih terdaftar. Tambahkan akun Pelatih di form di atas agar Pelatih bisa login dengan Email &amp; Password.</div>`;
+    return;
+  }
+
+  container.innerHTML = entries.map(c => {
+    const isActive = c.active === true;
+    const statusBadge = isActive
+      ? `<span class="badge badge-paid">✓ Aktif</span>`
+      : `<span class="badge badge-unpaid">✕ Dicabut</span>`;
+    return `
+      <div class="device-slot-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="color:var(--navy-950);">${esc(c.displayName || "Pelatih")}</strong>
+            ${statusBadge}
+          </div>
+          <div style="font-size:0.75rem;color:var(--slate-600);margin-top:2px;">
+            ✉️ ${esc(c.email || "-")} • 📱 ${esc(c.phone || "-")}
+          </div>
+          <div style="font-size:0.7rem;color:var(--slate-400);font-family:monospace;">UID: ${esc(c.uid)}</div>
+        </div>
+        <button type="button" class="btn btn-sm ${isActive ? 'btn-danger-outline' : 'btn-success'}"
+          data-coach-uid="${esc(c.uid)}" data-next-active="${isActive ? '0' : '1'}"
+          onclick="toggleCoachAccountActive(this.getAttribute('data-coach-uid'), this.getAttribute('data-next-active') === '1')">
+          ${isActive ? '🔒 Nonaktifkan Akses' : '🔓 Aktifkan Kembali'}
+        </button>
+      </div>
+    `;
+  }).join("");
+}
+
+async function handleCreateCoachAccountSubmit(event) {
+  if (event) event.preventDefault();
+  if (!requireAdminRole()) return false;
+
+  const name = (document.getElementById("new-coach-name")?.value || "").trim();
+  const phone = (document.getElementById("new-coach-phone")?.value || "").trim();
+  const email = (document.getElementById("new-coach-email")?.value || "").trim();
+  const password = document.getElementById("new-coach-password")?.value || "";
+
+  if (!name || !email || password.length < 8) {
+    if (typeof showToast === "function") {
+      showToast("Isi Nama, Email valid, dan Password minimal 8 karakter!", "error");
+    }
+    return false;
+  }
+
+  let secondaryApp = null;
+  try {
+    await ensureFirebaseReady();
+    const appName = `CoachProvision_${Date.now()}`;
+    secondaryApp = window.firebase.initializeApp(FIREBASE_CONFIG, appName);
+    const secAuth = secondaryApp.auth();
+    const cred = await withTimeout(
+      secAuth.createUserWithEmailAndPassword(email, password),
+      10000,
+      "Timeout membuat akun Firebase Auth."
+    );
+    const newUid = cred && cred.user && cred.user.uid;
+    await secAuth.signOut();
+
+    if (!newUid) {
+      throw new Error("UID Pelatih gagal diperoleh dari Firebase Auth.");
+    }
+
+    const session = getActiveSession();
+    await firebaseDb.ref(`${SECURITY_COACHES_PATH}/${newUid}`).set({
+      uid: newUid,
+      email,
+      displayName: name,
+      phone,
+      role: "Pelatih",
+      active: true,
+      createdAt: Date.now(),
+      createdByUid: session ? session.uid : ""
+    });
+
+    if (document.getElementById("new-coach-form")) {
+      document.getElementById("new-coach-form").reset();
+    }
+    if (typeof showToast === "function") {
+      showToast(`Akun Pelatih "${name}" berhasil dibuat & diaktifkan!`, "success");
+    }
+    return true;
+  } catch (err) {
+    const code = err && err.code;
+    const msg = code === "auth/operation-not-allowed"
+      ? "Pembuatan akun dari web dimatikan di Firebase Console. Buat user di Firebase Console > Authentication, lalu hubungkan UID-nya di form UID."
+      : mapFirebaseAuthErrorMessage(err);
+    if (typeof showToast === "function") showToast(msg, "error");
+    return false;
+  } finally {
+    if (secondaryApp) {
+      try { await secondaryApp.delete(); } catch (e) {}
+    }
+  }
+}
+
+async function handleLinkCoachUidSubmit(event) {
+  if (event) event.preventDefault();
+  if (!requireAdminRole()) return false;
+
+  const uid = (document.getElementById("link-coach-uid")?.value || "").trim();
+  const name = (document.getElementById("link-coach-name")?.value || "").trim();
+  const phone = (document.getElementById("link-coach-phone")?.value || "").trim();
+  const email = (document.getElementById("link-coach-email")?.value || "").trim();
+
+  if (!uid || !name) {
+    if (typeof showToast === "function") showToast("UID Firebase dan Nama Pelatih wajib diisi!", "error");
+    return false;
+  }
+
+  try {
+    await ensureFirebaseReady();
+    const session = getActiveSession();
+    await firebaseDb.ref(`${SECURITY_COACHES_PATH}/${uid}`).set({
+      uid,
+      email,
+      displayName: name,
+      phone,
+      role: "Pelatih",
+      active: true,
+      createdAt: Date.now(),
+      createdByUid: session ? session.uid : ""
+    });
+    if (document.getElementById("link-coach-uid-form")) {
+      document.getElementById("link-coach-uid-form").reset();
+    }
+    if (typeof showToast === "function") showToast(`UID Pelatih "${name}" berhasil didaftarkan!`, "success");
+    return true;
+  } catch (err) {
+    if (typeof showToast === "function") showToast(err.message || "Gagal mendaftarkan UID Pelatih.", "error");
+    return false;
+  }
+}
+
+async function toggleCoachAccountActive(uid, nextActive) {
+  if (!requireAdminRole() || !uid) return false;
+  const target = latestCoachAccounts && latestCoachAccounts[uid];
+  const label = (target && target.displayName) || uid;
+  const actionLabel = nextActive ? "mengaktifkan kembali" : "menonaktifkan & mencabut akses";
+  if (!confirm(`Apakah Anda yakin ingin ${actionLabel} akun Pelatih "${label}"?`)) {
+    return false;
+  }
+
+  try {
+    await ensureFirebaseReady();
+    await firebaseDb.ref(`${SECURITY_COACHES_PATH}/${uid}/active`).set(Boolean(nextActive));
+    if (typeof showToast === "function") {
+      showToast(
+        nextActive ? `Akun "${label}" diaktifkan.` : `Akses akun "${label}" langsung dicabut dari server.`,
+        "info"
+      );
+    }
+    return true;
+  } catch (err) {
+    if (typeof showToast === "function") showToast(err.message || "Gagal memperbarui status Pelatih.", "error");
+    return false;
   }
 }
 
@@ -1047,34 +1448,48 @@ function bootstrapAuthAndApp() {
     deviceLabelEl.textContent = `Perangkat Anda: ${getDeviceLabel()}`;
   }
 
-  // Prefill coach's own remembered name & WA number on their device for convenience (Admin input stays blank)
-  try {
-    const savedCoachRaw = localStorage.getItem(COACH_PROFILE_KEY);
-    if (savedCoachRaw) {
-      const savedCoach = JSON.parse(savedCoachRaw);
-      const nameInput = document.getElementById("login-coach-name");
-      const phoneInput = document.getElementById("login-coach-phone");
-      if (nameInput && !nameInput.value && savedCoach.coachName) nameInput.value = savedCoach.coachName;
-      if (phoneInput && !phoneInput.value && savedCoach.coachPhone) phoneInput.value = savedCoach.coachPhone;
-    }
-  } catch (e) {}
-
   const params = new URLSearchParams(window.location.search || "");
   const requestedMode = (params.get("mode") || params.get("role") || "").toLowerCase();
-  if (requestedMode === "pelatih") {
-    selectLoginRole("pelatih");
-  } else {
-    selectLoginRole("admin");
+  selectLoginRole(requestedMode === "pelatih" ? "pelatih" : "admin");
+
+  document.body.classList.add("auth-locked");
+  document.body.classList.remove("role-admin", "role-pelatih");
+  if (typeof detectLocationOnLoginScreen === "function") {
+    detectLocationOnLoginScreen(false);
   }
 
-  const session = getActiveSession();
-  if (session) {
-    unlockAppShell(session);
-  } else {
-    document.body.classList.add("auth-locked");
-    document.body.classList.remove("role-admin", "role-pelatih");
-    if (typeof detectLocationOnLoginScreen === "function") {
-      detectLocationOnLoginScreen(false);
-    }
-  }
+  ensureFirebaseReady()
+    .then(() => {
+      if (isAuthObserverAttached || !firebaseAuth) return;
+      isAuthObserverAttached = true;
+
+      firebaseAuth.onAuthStateChanged(async (user) => {
+        if (isManualLoginInProgress) return;
+        if (!user) {
+          if (activeVerifiedSession) {
+            forceLogout("");
+          }
+          return;
+        }
+
+        try {
+          const roleInfo = await resolveUserRoleFromServer(user);
+          if (!roleInfo) {
+            await forceLogout("Akses akun ditolak atau telah dinonaktifkan oleh Admin.");
+            return;
+          }
+          if (activeVerifiedSession && activeVerifiedSession.uid === user.uid && activeVerifiedSession.roleType === roleInfo.roleType) {
+            return;
+          }
+          const session = buildVerifiedSession(roleInfo);
+          activeVerifiedSession = session;
+          unlockAppShell(session);
+        } catch (err) {
+          await forceLogout(err.message || "Gagal memverifikasi sesi akun.");
+        }
+      });
+    })
+    .catch((err) => {
+      showLoginError(mapFirebaseAuthErrorMessage(err));
+    });
 }

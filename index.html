@@ -9,16 +9,18 @@
   <meta property="og:title" content="Aqua Spartan Swimming Club — Sistem Manajemen & Pembayaran SPP" />
   <meta property="og:description" content="Sistem Manajemen Atlet, Presensi Latihan & Pembayaran SPP Renang" />
   <meta property="og:image" content="https://nakanomikuchan.github.io/pembayaran-aquaspartan/assets/logo.png" />
+  <meta name="referrer" content="no-referrer" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://*.firebaseio.com https://*.firebasedatabase.app; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:* wss://*.firebaseio.com wss://*.firebasedatabase.app; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>Aqua Spartan Swimming Club — Sistem Manajemen & Pembayaran SPP</title>
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=26" />
+  <link rel="stylesheet" href="css/app.css?v=27" />
 </head>
 <body class="auth-locked">
 
   <!-- ========================================================================
-       LOGIN & ROLE GATE SCREEN (ADMIN 4 AKUN / PELATIH ABSENSI)
+       LOGIN & ROLE GATE SCREEN (FIREBASE AUTH STRICT: ADMIN / PELATIH)
        ======================================================================== -->
   <div id="auth-gate-screen" class="auth-gate-screen no-print">
     <div class="auth-card">
@@ -33,7 +35,7 @@
       <!-- Role Switcher Tabs -->
       <div class="login-role-tabs">
         <button type="button" class="login-role-tab active" data-role="admin" onclick="selectLoginRole('admin')">
-          🛡️ Admin (4 Akun)
+          🛡️ Admin
         </button>
         <button type="button" class="login-role-tab" data-role="pelatih" onclick="selectLoginRole('pelatih')">
           🏊 Pelatih (Absensi)
@@ -46,18 +48,18 @@
       <div id="login-panel-admin">
         <form onsubmit="handleAdminLoginSubmit(event)" class="auth-form">
           <div class="form-group">
-            <label class="form-label" for="login-username">Username Admin</label>
-            <input type="text" id="login-username" class="input-control" placeholder="" autocomplete="off" required />
+            <label class="form-label" for="login-email">Email Admin</label>
+            <input type="email" id="login-email" class="input-control" placeholder="admin@aquaspartan.club" autocomplete="username" required />
           </div>
           <div class="form-group">
             <label class="form-label" for="login-password">Password</label>
             <div class="password-input-wrap">
               <input type="password" id="login-password" class="input-control" placeholder="Masukkan password akun..." autocomplete="current-password" required />
-              <button type="button" id="login-toggle-pw" class="pw-toggle-btn" onclick="togglePasswordVisibility()" title="Tampilkan/Sembunyikan Password">👁️</button>
+              <button type="button" id="login-toggle-pw" class="pw-toggle-btn" onclick="togglePasswordVisibility('login-password', 'login-toggle-pw')" title="Tampilkan/Sembunyikan Password">👁️</button>
             </div>
           </div>
           <div class="auth-hint-box">
-            🌐 1 akun Admin dapat digunakan di <strong>seluruh perangkat</strong> secara bersamaan (HP, tablet, &amp; laptop).
+            🔒 Login diverifikasi oleh server <strong>Firebase Authentication</strong> &amp; <strong>Database Rules</strong>. Akun dapat dipakai di seluruh perangkat Admin.
           </div>
           <button type="submit" id="login-submit-btn" class="btn btn-primary btn-lg" style="width:100%;">
             🔓 Masuk sebagai Admin
@@ -70,17 +72,20 @@
         <form onsubmit="handleCoachLoginSubmit(event)" class="auth-form">
           <div class="auth-coach-info">
             <strong>🏊 Mode Khusus Pelatih Kolam</strong>
-            <p>Langsung masuk ke halaman <strong>Absensi Latihan</strong>. Nama, No. WhatsApp, tanggal, jam masuk, perangkat, &amp; lokasi tercatat untuk Admin.</p>
+            <p>Masuk dengan <strong>Email &amp; Password</strong> yang dibuatkan Admin. Hanya mengakses daftar hadir murid; waktu, perangkat, &amp; lokasi masuk otomatis tercatat.</p>
           </div>
           <div class="form-group">
-            <label class="form-label" for="login-coach-name">Nama Pelatih / Coach *</label>
-            <input type="text" id="login-coach-name" class="input-control" placeholder="Contoh: Coach Rian" required />
+            <label class="form-label" for="login-coach-email">Email Pelatih *</label>
+            <input type="email" id="login-coach-email" class="input-control" placeholder="pelatih@aquaspartan.club" autocomplete="username" required />
           </div>
           <div class="form-group">
-            <label class="form-label" for="login-coach-phone">Nomor WhatsApp Pelatih *</label>
-            <input type="tel" id="login-coach-phone" class="input-control" placeholder="Contoh: 081234567890" required />
+            <label class="form-label" for="login-coach-password">Password Pelatih *</label>
+            <div class="password-input-wrap">
+              <input type="password" id="login-coach-password" class="input-control" placeholder="Masukkan password pelatih..." autocomplete="current-password" required />
+              <button type="button" id="login-coach-toggle-pw" class="pw-toggle-btn" onclick="togglePasswordVisibility('login-coach-password', 'login-coach-toggle-pw')" title="Tampilkan/Sembunyikan Password">👁️</button>
+            </div>
           </div>
-          <button type="submit" class="btn btn-success btn-lg" style="width:100%;">
+          <button type="submit" id="login-coach-submit-btn" class="btn btn-success btn-lg" style="width:100%;">
             🏊 Masuk ke Absensi Latihan
           </button>
         </form>
@@ -673,6 +678,72 @@
           <!-- Rendered via JS -->
         </div>
       </div>
+
+      <!-- Coach Accounts Provisioning & Access Control Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>🔐 Kelola Akun Login Pelatih (Firebase Auth)</h2>
+            <p>Buat akun Email &amp; Password untuk Pelatih agar hanya pelatih terdaftar yang bisa mengakses absensi. Akses dapat dicabut kapan saja.</p>
+          </div>
+        </div>
+
+        <form id="new-coach-form" onsubmit="handleCreateCoachAccountSubmit(event)" class="form-grid" style="align-items:end;margin-bottom:14px;">
+          <div class="form-group">
+            <label class="form-label" for="new-coach-name">Nama Pelatih *</label>
+            <input type="text" id="new-coach-name" class="input-control" placeholder="Contoh: Coach Rian" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-coach-phone">No. WhatsApp Pelatih</label>
+            <input type="tel" id="new-coach-phone" class="input-control" placeholder="Contoh: 081234567890" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-coach-email">Email Login Pelatih *</label>
+            <input type="email" id="new-coach-email" class="input-control" placeholder="rian@aquaspartan.club" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-coach-password">Password Awal (min. 8 karakter) *</label>
+            <input type="password" id="new-coach-password" class="input-control" minlength="8" placeholder="Minimal 8 karakter acak..." autocomplete="new-password" required />
+          </div>
+          <div class="form-group col-span-2">
+            <button type="submit" class="btn btn-primary">
+              ➕ Buat &amp; Aktifkan Akun Pelatih
+            </button>
+          </div>
+        </form>
+
+        <details style="margin-bottom:14px;background:var(--slate-50);border:1px solid var(--slate-200);border-radius:10px;padding:10px 14px;">
+          <summary style="font-size:0.8rem;font-weight:700;color:var(--navy-900);cursor:pointer;">
+            🔗 Atau Daftarkan UID Pelatih yang Dibuat di Firebase Console
+          </summary>
+          <form id="link-coach-uid-form" onsubmit="handleLinkCoachUidSubmit(event)" class="form-grid" style="align-items:end;margin-top:10px;">
+            <div class="form-group">
+              <label class="form-label" for="link-coach-uid">User UID Firebase *</label>
+              <input type="text" id="link-coach-uid" class="input-control" placeholder="Tempel UID dari Firebase Auth..." required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="link-coach-name">Nama Pelatih *</label>
+              <input type="text" id="link-coach-name" class="input-control" placeholder="Coach Rian" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="link-coach-phone">No. WhatsApp</label>
+              <input type="tel" id="link-coach-phone" class="input-control" placeholder="081234567890" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="link-coach-email">Email Pelatih</label>
+              <input type="email" id="link-coach-email" class="input-control" placeholder="rian@aquaspartan.club" />
+            </div>
+            <div class="form-group col-span-2">
+              <button type="submit" class="btn btn-outline">💾 Hubungkan UID Pelatih</button>
+            </div>
+          </form>
+        </details>
+
+        <div style="font-size:0.84rem;font-weight:700;color:var(--navy-900);margin-bottom:8px;">Daftar Akun Pelatih Terdaftar:</div>
+        <div id="coach-accounts-list" style="display:flex;flex-direction:column;gap:8px;">
+          <!-- Rendered via JS -->
+        </div>
+      </div>
     </section>
 
     <!-- ======================================================================
@@ -927,39 +998,35 @@
             </div>
           </div>
 
-          <!-- Optional WhatsApp Gateway Integration -->
+          <!-- Optional WhatsApp Gateway Integration (Token stored only on Backend Proxy) -->
           <div class="card" id="settings-wa-gateway-card">
             <div class="card-header">
               <div class="card-title-group">
-                <h2>⚡ Kirim WA Otomatis (WA Gateway API)</h2>
-                <p>Opsional: hubungkan API Gateway / Webhook WA agar klik Ringbell mengirim pesan langsung di background tanpa membuka tab WhatsApp</p>
+                <h2>⚡ Kirim WA Otomatis (Backend Proxy Aman)</h2>
+                <p>Hubungkan URL Backend Proxy (Cloudflare Worker / Node.js di folder <code>wa-proxy/</code>). Token API Fonnte disimpan aman di server proxy, <strong>tidak pernah</strong> disimpan di browser atau Firebase.</p>
               </div>
             </div>
             <form onsubmit="handleSaveWaGatewaySettings(event)" style="display:flex;flex-direction:column;gap:12px;">
               <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;font-weight:700;color:var(--navy-950);cursor:pointer;">
                 <input type="checkbox" id="set-wa-gw-enabled" style="width:18px;height:18px;" />
-                Aktifkan Kirim Otomatis Tanpa Keluar Web
+                Aktifkan Kirim Otomatis Melalui Proxy Aman
               </label>
               <div class="form-group">
-                <label class="form-label" for="set-wa-gw-provider">Tipe Provider Gateway:</label>
+                <label class="form-label" for="set-wa-gw-provider">Tipe Provider Gateway di Server Proxy:</label>
                 <select id="set-wa-gw-provider" class="select-control">
-                  <option value="fonnte">Fonnte API (POST x-www-form-urlencoded)</option>
-                  <option value="webhook">Custom Webhook JSON (Wablas / Worker / Bot Sendiri)</option>
+                  <option value="fonnte">Fonnte API (diteruskan oleh Proxy Server)</option>
+                  <option value="webhook">Custom Webhook JSON (diteruskan oleh Proxy Server)</option>
                 </select>
               </div>
               <div class="form-group">
-                <label class="form-label" for="set-wa-gw-url">URL Endpoint API / Webhook:</label>
-                <input type="url" id="set-wa-gw-url" class="input-control" placeholder="Contoh: https://api.fonnte.com/send atau URL webhook Anda" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="set-wa-gw-token">Token / API Key Authorization:</label>
-                <input type="password" id="set-wa-gw-token" class="input-control" placeholder="Masukkan token API gateway..." autocomplete="off" />
+                <label class="form-label" for="set-wa-gw-url">URL Endpoint Backend Proxy (wajib HTTPS / localhost):</label>
+                <input type="url" id="set-wa-gw-url" class="input-control" placeholder="Contoh: https://aqua-wa-proxy.subdomain.workers.dev" />
               </div>
               <div style="font-size:0.75rem;color:var(--slate-500);line-height:1.45;">
-                Catatan teknis: Tanpa layanan WA Gateway/Bot, browser tidak diizinkan oleh WhatsApp mengirim pesan secara otomatis di background dan akan membuka <code>wa.me</code> manual. Pastikan endpoint/webhook Anda mengizinkan request CORS dari domain web ini.
+                🔒 Setiap permintaan ke Proxy diverifikasi menggunakan <strong>Firebase Admin ID Token</strong>. Tanpa token Admin yang sah, server proxy otomatis menolak permintaan.
               </div>
               <button type="submit" class="btn btn-primary">
-                💾 Simpan Konfigurasi WA Gateway
+                💾 Simpan Konfigurasi Proxy WA Gateway
               </button>
             </form>
           </div>
@@ -1383,18 +1450,18 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=26"></script>
-  <script src="js/signature-data.js?v=26"></script>
-  <script src="js/firebase-auth.js?v=26"></script>
-  <script src="js/coach-monitor.js?v=26"></script>
-  <script src="js/app.js?v=26"></script>
-  <script src="js/students.js?v=26"></script>
-  <script src="js/payments.js?v=26"></script>
-  <script src="js/attendance.js?v=26"></script>
-  <script src="js/reports.js?v=26"></script>
-  <script src="js/receipt-card.js?v=26"></script>
-  <script src="js/whatsapp.js?v=26"></script>
-  <script src="js/settings.js?v=26"></script>
+  <script src="js/logo-data.js?v=27"></script>
+  <script src="js/signature-data.js?v=27"></script>
+  <script src="js/firebase-auth.js?v=27"></script>
+  <script src="js/coach-monitor.js?v=27"></script>
+  <script src="js/app.js?v=27"></script>
+  <script src="js/students.js?v=27"></script>
+  <script src="js/payments.js?v=27"></script>
+  <script src="js/attendance.js?v=27"></script>
+  <script src="js/reports.js?v=27"></script>
+  <script src="js/receipt-card.js?v=27"></script>
+  <script src="js/whatsapp.js?v=27"></script>
+  <script src="js/settings.js?v=27"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

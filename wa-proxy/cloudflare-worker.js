@@ -1,0 +1,233 @@
+/**
+ * Aqua Spartan Swimming Club - Secure WhatsApp Gateway Proxy (Cloudflare Worker)
+ * Keeps Fonnte / Webhook API tokens exclusively on server-side Secrets.
+ * Verifies every request using Firebase Auth ID Token + active Admin role in RTDB.
+ *
+ * Environment Variables / Secrets to set in Cloudflare Worker:
+ * - WA_API_TOKEN (Secret): Fonnte API Token or Webhook Bearer Token
+ * - WA_PROVIDER (optional): "fonnte" (default) or "webhook"
+ * - WA_ENDPOINT_URL (optional): default "https://api.fonnte.com/send"
+ * - FIREBASE_WEB_API_KEY: Firebase Web API Key for token lookup
+ * - FIREBASE_DB_URL: "https://pembayaran-aquaspartan-default-rtdb.asia-southeast1.firebasedatabase.app"
+ * - ALLOWED_ORIGINS: comma-separated list, e.g. "https://nakanomikuchan.github.io,http://localhost:8080,http://127.0.0.1:8080"
+ */
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://nakanomikuchan.github.io",
+  "http://localhost:8080",
+  "http://127.0.0.1:8080"
+];
+const MAX_BODY_BYTES = 6 * 1024 * 1024;
+
+function getAllowedOrigins(env) {
+  const raw = (env && env.ALLOWED_ORIGINS) || "";
+  if (!raw.trim()) return DEFAULT_ALLOWED_ORIGINS;
+  return raw.split(",").map(s => s.trim()).filter(Boolean);
+}
+
+function buildCorsHeaders(origin, env) {
+  const allowed = getAllowedOrigins(env);
+  const matched = origin && allowed.includes(origin) ? origin : allowed[0];
+  return {
+    "Access-Control-Allow-Origin": matched,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Vary": "Origin",
+    "X-Content-Type-Options": "nosniff"
+  };
+}
+
+function jsonResponse(status, data, origin, env) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: Object.assign({ "Content-Type": "application/json; charset=utf-8" }, buildCorsHeaders(origin, env))
+  });
+}
+
+async function verifyFirebaseAdminToken(idToken, env) {
+  const apiKey = env.FIREBASE_WEB_API_KEY;
+  const dbUrl = (env.FIREBASE_DB_URL || "").replace(/\/+$/, "");
+  if (!apiKey || !dbUrl) {
+    throw new Error("Server proxy belum dikonfigurasi (FIREBASE_WEB_API_KEY / FIREBASE_DB_URL).");
+  }
+
+  const lookupRes = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken })
+    }
+  );
+  if (!lookupRes.ok) {
+    return { ok: false, status: 401, reason: "Token Firebase tidak valid atau kedaluwarsa." };
+  }
+  const lookupData = await lookupRes.json();
+  const user = lookupData && Array.isArray(lookupData.users) ? lookupData.users[0] : null;
+  if (!user || !user.localId || user.disabled) {
+    return { ok: false, status: 401, reason: "Akun Firebase tidak ditemukan atau dinonaktifkan." };
+  }
+
+  const uid = user.localId;
+  const roleRes = await fetch(
+    `${dbUrl}/aquaSpartanSecurity/admins/${encodeURIComponent(uid)}/active.json?auth=${encodeURIComponent(idToken)}`
+  );
+  if (!roleRes.ok) {
+    return { ok: false, status: 403, reason: "Gagal memverifikasi role Admin di Firebase Database." };
+  }
+  const isActiveAdmin = await roleRes.json();
+  if (isActiveAdmin !== true) {
+    return { ok: false, status: 403, reason: "Akses ditolak: bukan Admin aktif." };
+  }
+
+  return { ok: true, uid };
+}
+
+function base64ToUint8Array(b64) {
+  const clean = String(b64 || "").replace(/^data:[^;]+;base64,/, "");
+  const binStr = atob(clean);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin") || "";
+    const allowed = getAllowedOrigins(env);
+    if (origin && !allowed.includes(origin)) {
+      return jsonResponse(403, { status: false, error: "Origin tidak diizinkan." }, origin, env);
+    }
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: buildCorsHeaders(origin, env) });
+    }
+    if (request.method !== "POST") {
+      return jsonResponse(405, { status: false, error: "Method tidak diizinkan." }, origin, env);
+    }
+
+    const authHeader = request.headers.get("Authorization") || "";
+    const bearerMatch = /^Bearer\s+([A-Za-z0-9._-]+)$/.exec(authHeader.trim());
+    if (!bearerMatch) {
+      return jsonResponse(401, { status: false, error: "Header Authorization Bearer wajib diisi." }, origin, env);
+    }
+
+    const contentLength = Number(request.headers.get("Content-Length") || 0);
+    if (contentLength > MAX_BODY_BYTES) {
+      return jsonResponse(413, { status: false, error: "Ukuran payload terlalu besar." }, origin, env);
+    }
+
+    let bodyText = "";
+    try {
+      bodyText = await request.text();
+    } catch (e) {
+      return jsonResponse(400, { status: false, error: "Gagal membaca body request." }, origin, env);
+    }
+    if (bodyText.length > MAX_BODY_BYTES) {
+      return jsonResponse(413, { status: false, error: "Ukuran payload melebihi batas." }, origin, env);
+    }
+
+    let payload = null;
+    try {
+      payload = JSON.parse(bodyText);
+    } catch (e) {
+      return jsonResponse(400, { status: false, error: "Body harus berupa JSON valid." }, origin, env);
+    }
+
+    let authCheck;
+    try {
+      authCheck = await verifyFirebaseAdminToken(bearerMatch[1], env);
+    } catch (err) {
+      return jsonResponse(500, { status: false, error: err.message }, origin, env);
+    }
+    if (!authCheck.ok) {
+      return jsonResponse(authCheck.status, { status: false, error: authCheck.reason }, origin, env);
+    }
+
+    const targetDigits = String(payload.target || payload.phone || "").replace(/[^0-9]/g, "");
+    if (targetDigits.length < 8 || targetDigits.length > 16) {
+      return jsonResponse(400, { status: false, error: "Nomor WhatsApp tujuan tidak valid." }, origin, env);
+    }
+
+    const waToken = env.WA_API_TOKEN || "";
+    if (!waToken) {
+      return jsonResponse(500, { status: false, error: "WA_API_TOKEN belum dikonfigurasi di server proxy." }, origin, env);
+    }
+
+    const provider = (payload.provider || env.WA_PROVIDER || "fonnte").toLowerCase();
+    const endpoint = env.WA_ENDPOINT_URL || (provider === "fonnte" ? "https://api.fonnte.com/send" : "");
+    if (!endpoint) {
+      return jsonResponse(500, { status: false, error: "WA_ENDPOINT_URL belum dikonfigurasi di server proxy." }, origin, env);
+    }
+
+    try {
+      let upstreamRes;
+      if (provider === "fonnte") {
+        if (payload.action === "sendPdf" && payload.pdfBase64) {
+          const fd = new FormData();
+          fd.append("target", targetDigits);
+          if (payload.message && String(payload.message).trim()) {
+            fd.append("message", String(payload.message));
+          }
+          fd.append("countryCode", "62");
+          const pdfBytes = base64ToUint8Array(payload.pdfBase64);
+          const safeFilename = String(payload.filename || "kuitansi.pdf").replace(/[^a-zA-Z0-9._-]/g, "_");
+          fd.append("file", new Blob([pdfBytes], { type: "application/pdf" }), safeFilename);
+          upstreamRes = await fetch(endpoint, {
+            method: "POST",
+            headers: { Authorization: waToken },
+            body: fd
+          });
+        } else {
+          const form = new URLSearchParams({
+            target: targetDigits,
+            message: String(payload.message || ""),
+            countryCode: "62"
+          });
+          upstreamRes = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              Authorization: waToken
+            },
+            body: form.toString()
+          });
+        }
+      } else {
+        upstreamRes = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: waToken.startsWith("Bearer ") ? waToken : `Bearer ${waToken}`
+          },
+          body: JSON.stringify({
+            action: payload.action || "sendText",
+            phone: targetDigits,
+            target: targetDigits,
+            message: String(payload.message || ""),
+            filename: payload.filename || "",
+            mimeType: payload.mimeType || "",
+            pdfBase64: payload.pdfBase64 || "",
+            requestedByUid: authCheck.uid
+          })
+        });
+      }
+
+      const upstreamText = await upstreamRes.text();
+      let upstreamJson = null;
+      try { upstreamJson = JSON.parse(upstreamText); } catch (e) {}
+      if (!upstreamRes.ok || (upstreamJson && upstreamJson.status === false)) {
+        return jsonResponse(502, {
+          status: false,
+          error: (upstreamJson && (upstreamJson.reason || upstreamJson.message)) || `Upstream error ${upstreamRes.status}`
+        }, origin, env);
+      }
+
+      return jsonResponse(200, upstreamJson || { status: true }, origin, env);
+    } catch (err) {
+      return jsonResponse(502, { status: false, error: "Gagal menghubungi layanan WA Gateway." }, origin, env);
+    }
+  }
+};

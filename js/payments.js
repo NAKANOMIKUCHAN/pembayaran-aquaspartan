@@ -64,37 +64,39 @@ function renderPayments() {
     const student = appState.students.find(s => s.id === p.studentId);
     const stuName = student ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name) : p.studentId;
     const stuPkg = student ? student.pkg : '-';
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
+    const escPayId = esc(p.id);
 
     return `
       <tr>
-        <td style="font-weight:700;color:#0284c7;white-space:nowrap;">${p.id}</td>
+        <td style="font-weight:700;color:#0284c7;white-space:nowrap;">${escPayId}</td>
         <td>
-          <div style="font-weight:600;">${formatDateIndo(p.date)}</div>
-          <div style="font-size:0.75rem;color:var(--slate-500);">Bulan: ${formatMonthLabel(p.month)}</div>
+          <div style="font-weight:600;">${esc(formatDateIndo(p.date))}</div>
+          <div style="font-size:0.75rem;color:var(--slate-500);">Bulan: ${esc(formatMonthLabel(p.month))}</div>
         </td>
         <td>
-          <div style="font-weight:700;color:var(--navy-950);">${stuName}</div>
-          <div style="font-size:0.75rem;color:var(--slate-500);">${p.studentId} • <span class="badge badge-package" style="font-size:0.7rem;padding:2px 6px;">${stuPkg}</span></div>
+          <div style="font-weight:700;color:var(--navy-950);">${esc(stuName)}</div>
+          <div style="font-size:0.75rem;color:var(--slate-500);">${esc(p.studentId)} • <span class="badge badge-package" style="font-size:0.7rem;padding:2px 6px;">${esc(stuPkg)}</span></div>
         </td>
-        <td style="font-weight:800;color:var(--emerald-600);">${formatRupiah(p.amount)}</td>
+        <td style="font-weight:800;color:var(--emerald-600);">${esc(formatRupiah(p.amount))}</td>
         <td>
           <span style="font-size:0.8rem;font-weight:600;background:var(--slate-100);padding:3px 8px;border-radius:4px;border:1px solid var(--slate-300);">
-            ${p.method || 'Tunai'}
+            ${esc(p.method || 'Tunai')}
           </span>
         </td>
-        <td style="font-size:0.8rem;color:var(--slate-600);">${p.note || '-'}</td>
+        <td style="font-size:0.8rem;color:var(--slate-600);">${esc(p.note || '-')}</td>
         <td>
           <span class="badge badge-paid">✓ Lunas</span>
         </td>
         <td>
           <div class="table-actions">
-            <button class="btn btn-sm btn-primary" title="Cetak Kuitansi Resmi" onclick="openReceiptModal('${p.id}')">
+            <button class="btn btn-sm btn-primary" title="Cetak Kuitansi Resmi" data-payment-id="${escPayId}" onclick="openReceiptModal(this.getAttribute('data-payment-id'))">
               📄 Kuitansi
             </button>
-            <button class="btn btn-sm btn-whatsapp" title="Kirim Kuitansi PDF via WhatsApp" onclick="sendReceiptPdfToWhatsApp('${p.id}')">
+            <button class="btn btn-sm btn-whatsapp" title="Kirim Kuitansi PDF via WhatsApp" data-payment-id="${escPayId}" onclick="sendReceiptPdfToWhatsApp(this.getAttribute('data-payment-id'))">
               📄 Kirim PDF WA
             </button>
-            <button class="btn btn-sm btn-danger-outline" title="Batalkan / Hapus Transaksi" onclick="confirmDeletePayment('${p.id}')">
+            <button class="btn btn-sm btn-danger-outline" title="Batalkan / Hapus Transaksi" data-payment-id="${escPayId}" onclick="confirmDeletePayment(this.getAttribute('data-payment-id'))">
               🗑️
             </button>
           </div>
@@ -106,19 +108,21 @@ function renderPayments() {
 
 // Payment Modal Controller
 function openNewPaymentModal() {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
   const form = document.getElementById('payment-form');
   if (form) form.reset();
 
   // Populate student select options
   const stuSelect = document.getElementById('input-payment-student');
   if (stuSelect) {
+    const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
     const activeStudents = appState.students.filter(s => s.status === 'Aktif');
     stuSelect.innerHTML = `
       <option value="">-- Pilih Murid / Atlet --</option>
       ${activeStudents.map(s => {
         const isPaid = isStudentPaidForMonth(s.id, appState.activeMonth);
         const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
-        return `<option value="${s.id}" data-fee="${s.fee}">${s.id} - ${displayName} (${s.pkg}) ${isPaid ? '[Sudah Bayar]' : '[Belum Bayar]'}</option>`;
+        return `<option value="${esc(s.id)}" data-fee="${esc(s.fee)}">${esc(s.id)} - ${esc(displayName)} (${esc(s.pkg)}) ${isPaid ? '[Sudah Bayar]' : '[Belum Bayar]'}</option>`;
       }).join('')}
     `;
   }
@@ -162,6 +166,7 @@ function onPaymentPeriodPartChange() {
 }
 
 function openPaymentForStudent(studentId) {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
   openNewPaymentModal();
   const stuSelect = document.getElementById('input-payment-student');
   if (stuSelect) {
@@ -183,6 +188,7 @@ function onPaymentStudentChange() {
 
 function handleSavePayment(event) {
   event.preventDefault();
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
 
   const id = document.getElementById('input-payment-id').value.trim();
   const studentId = document.getElementById('input-payment-student').value;
@@ -244,6 +250,7 @@ function handleSavePayment(event) {
 }
 
 function confirmDeletePayment(paymentId) {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
   const p = appState.payments.find(x => x.id === paymentId);
   if (!p) return;
 

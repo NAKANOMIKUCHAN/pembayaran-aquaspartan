@@ -57,41 +57,43 @@ function renderAttendance() {
     return;
   }
 
-  const canCancel = typeof isAdminRole === "function" ? isAdminRole() : true;
+  const canCancel = typeof isAdminRole === "function" ? isAdminRole() : false;
+  const esc = typeof escapeHtml === "function" ? escapeHtml : (v) => String(v == null ? "" : v);
   container.innerHTML = activeStudents.map(s => {
-    const displayName = typeof formatIndonesianProperName === "function" ? formatIndonesianProperName(s.name) : s.name;
-    const displaySchedule = s.schedule ? (typeof formatIndonesianSchedule === "function" ? formatIndonesianSchedule(s.schedule) : s.schedule) : '-';
+    const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
+    const displaySchedule = s.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(s.schedule) : s.schedule) : '-';
     const currentStatus = normalizeAttendanceStatusLabel(sessionRecord.records[s.id]);
     const isMarked = currentStatus !== 'Belum Diabsen';
     const cardStateClass = currentStatus === 'Hadir'
       ? 'is-hadir'
       : (currentStatus === 'Tidak Hadir' ? 'is-tidak-hadir' : 'is-unmarked');
+    const escId = esc(s.id);
     return `
       <div class="attendance-card ${cardStateClass}">
         <div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-            <span style="font-size:0.75rem;font-weight:700;color:#0284c7;">${s.id}</span>
-            <span class="badge badge-package" style="font-size:0.7rem;">${s.pkg}</span>
+            <span style="font-size:0.75rem;font-weight:700;color:#0284c7;">${escId}</span>
+            <span class="badge badge-package" style="font-size:0.7rem;">${esc(s.pkg)}</span>
           </div>
-          <div style="font-size:1rem;font-weight:700;color:var(--navy-950);">${displayName}</div>
-          <div style="font-size:0.78rem;color:var(--slate-500);margin-top:2px;">Jadwal: ${displaySchedule}</div>
+          <div style="font-size:1rem;font-weight:700;color:var(--navy-950);">${esc(displayName)}</div>
+          <div style="font-size:0.78rem;color:var(--slate-500);margin-top:2px;">Jadwal: ${esc(displaySchedule)}</div>
         </div>
 
         <div style="margin-top:10px;">
           <div style="font-size:0.75rem;color:var(--slate-600);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
             <span>Status Kehadiran:</span>
-            <strong style="color:${getStatusColor(currentStatus)}">${currentStatus}</strong>
+            <strong style="color:${getStatusColor(currentStatus)}">${esc(currentStatus)}</strong>
           </div>
           <div class="attendance-status-btns">
-            <button type="button" class="att-btn att-btn-hadir ${currentStatus === 'Hadir' ? 'active-hadir' : ''}" onclick="setAttendanceStatus('${s.id}', 'Hadir')" aria-pressed="${currentStatus === 'Hadir'}">
+            <button type="button" class="att-btn att-btn-hadir ${currentStatus === 'Hadir' ? 'active-hadir' : ''}" data-student-id="${escId}" onclick="setAttendanceStatus(this.getAttribute('data-student-id'), 'Hadir')" aria-pressed="${currentStatus === 'Hadir'}">
               ✓ Hadir
             </button>
-            <button type="button" class="att-btn att-btn-tidak-hadir ${currentStatus === 'Tidak Hadir' ? 'active-tidak-hadir' : ''}" onclick="setAttendanceStatus('${s.id}', 'Tidak Hadir')" aria-pressed="${currentStatus === 'Tidak Hadir'}">
+            <button type="button" class="att-btn att-btn-tidak-hadir ${currentStatus === 'Tidak Hadir' ? 'active-tidak-hadir' : ''}" data-student-id="${escId}" onclick="setAttendanceStatus(this.getAttribute('data-student-id'), 'Tidak Hadir')" aria-pressed="${currentStatus === 'Tidak Hadir'}">
               ✕ Tidak Hadir
             </button>
           </div>
           ${canCancel && isMarked ? `
-            <button type="button" class="att-cancel-btn admin-only" onclick="cancelStudentAttendance('${s.id}')" title="Batalkan status absen murid ini">
+            <button type="button" class="att-cancel-btn admin-only" data-student-id="${escId}" onclick="cancelStudentAttendance(this.getAttribute('data-student-id'))" title="Batalkan status absen murid ini">
               ↺ Batalkan Absen (Salah Pencet)
             </button>
           ` : ''}
@@ -118,6 +120,8 @@ function getStatusColor(status) {
 }
 
 function setAttendanceStatus(studentId, status) {
+  if (typeof getCurrentUserRole === "function" && !getCurrentUserRole()) return false;
+  if (status !== 'Hadir' && status !== 'Tidak Hadir') return false;
   const activeCoach = (typeof getActiveCoachName === "function" && getActiveCoachName()) || appState.settings.adminName || "Coach";
   let session = appState.attendance.find(a => a.date === currentAttendanceDate && a.session === currentAttendanceSession);
   if (!session) {
@@ -133,9 +137,11 @@ function setAttendanceStatus(studentId, status) {
   }
 
   session.records[studentId] = status;
-  saveState();
+  session.updatedAt = Date.now();
+  saveState({ attendanceSession: session });
   renderAttendance();
   if (typeof renderCoachMonitorPanel === "function") renderCoachMonitorPanel();
+  return true;
 }
 
 function cancelStudentAttendance(studentId) {
@@ -187,6 +193,7 @@ function cancelAllSessionAttendance() {
 }
 
 function markAllPresent() {
+  if (typeof getCurrentUserRole === "function" && !getCurrentUserRole()) return false;
   const activeCoach = (typeof getActiveCoachName === "function" && getActiveCoachName()) || appState.settings.adminName || "Coach";
   let session = appState.attendance.find(a => a.date === currentAttendanceDate && a.session === currentAttendanceSession);
   if (!session) {
@@ -205,11 +212,13 @@ function markAllPresent() {
   activeStudents.forEach(s => {
     session.records[s.id] = 'Hadir';
   });
+  session.updatedAt = Date.now();
 
-  saveState();
+  saveState({ attendanceSession: session });
   showToast(`Semua murid aktif ditandai HADIR untuk sesi ${currentAttendanceSession}!`, "success");
   renderAttendance();
   if (typeof renderCoachMonitorPanel === "function") renderCoachMonitorPanel();
+  return true;
 }
 
 function onAttendanceFilterChange() {
