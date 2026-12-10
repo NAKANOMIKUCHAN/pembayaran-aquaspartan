@@ -19,6 +19,17 @@ const ALLOWED_SUBDIRS = new Set([
   'assets'
 ]);
 
+const ALLOWED_SUBDIR_EXTENSIONS = new Set([
+  '.css',
+  '.js',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.ico',
+  '.svg'
+]);
+
 const mimeTypes = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -36,21 +47,61 @@ const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Resource-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), payment=(), usb=()',
   'Cache-Control': 'no-cache, no-store, must-revalidate',
   'Content-Security-Policy': [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' https://www.gstatic.com https://*.firebaseio.com https://*.firebasedatabase.app",
+    "script-src 'self' 'unsafe-inline' https://www.gstatic.com/firebasejs/ https://*.firebaseio.com https://*.firebasedatabase.app",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    "connect-src 'self' https: http://localhost:* http://127.0.0.1:* wss://*.firebaseio.com wss://*.firebasedatabase.app",
+    "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com https://firebase.googleapis.com https://pembayaran-aquaspartan.firebaseapp.com https://www.gstatic.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app https://nominatim.openstreetmap.org https://api.bigdatacloud.net https://ipwho.is https://get.geojs.io https://*.workers.dev http://localhost:* http://127.0.0.1:*",
+    "frame-src 'none'",
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "media-src 'none'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'"
   ].join('; ')
 };
+
+function getAllLocalInterfaceAddresses() {
+  const addrs = new Set(['localhost', '127.0.0.1', '::1']);
+  const interfaces = os.networkInterfaces();
+  for (const name of Object.keys(interfaces)) {
+    for (const iface of interfaces[name]) {
+      if (iface && iface.address) {
+        addrs.add(String(iface.address).toLowerCase());
+      }
+    }
+  }
+  return addrs;
+}
+
+function extractHostnameFromHostHeader(hostHeader) {
+  const raw = String(hostHeader || '').trim().toLowerCase();
+  if (!raw || /[\s/\\@?]/.test(raw)) return '';
+  if (raw.startsWith('[')) {
+    const endIdx = raw.indexOf(']');
+    if (endIdx <= 1) return '';
+    return raw.slice(1, endIdx);
+  }
+  return raw.split(':')[0];
+}
+
+function isAllowedRequestHost(hostHeader, options = {}) {
+  const host = extractHostnameFromHostHeader(hostHeader);
+  if (!host) return false;
+  if (options.isLocalOnly) {
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  }
+  const allowedHosts = options.allowedHosts || getAllLocalInterfaceAddresses();
+  return allowedHosts.has(host);
+}
 
 function getLocalIP() {
   const interfaces = os.networkInterfaces();
@@ -92,7 +143,8 @@ function resolveAllowedStaticPath(rawUrl) {
   }
 
   const isAllowedRootFile = segments.length === 1 && ALLOWED_ROOT_FILES.has(segments[0]);
-  const isAllowedSubdirFile = segments.length >= 2 && ALLOWED_SUBDIRS.has(segments[0]);
+  const ext = path.extname(segments[segments.length - 1]).toLowerCase();
+  const isAllowedSubdirFile = segments.length >= 2 && ALLOWED_SUBDIRS.has(segments[0]) && ALLOWED_SUBDIR_EXTENSIONS.has(ext);
   if (!isAllowedRootFile && !isAllowedSubdirFile) {
     return { allowed: false, status: 403, reason: 'Forbidden' };
   }
@@ -105,8 +157,17 @@ function resolveAllowedStaticPath(rawUrl) {
   return { allowed: true, filePath: resolvedPath };
 }
 
-function createStaticServerHandler() {
+function createStaticServerHandler(options = {}) {
+  const allowedHosts = options.allowedHosts || getAllLocalInterfaceAddresses();
   return (req, res) => {
+    if (req.headers && req.headers.host !== undefined) {
+      if (!isAllowedRequestHost(req.headers.host, { isLocalOnly: options.isLocalOnly, allowedHosts })) {
+        res.writeHead(403, Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, SECURITY_HEADERS));
+        res.end('403 Forbidden (Host blocked by Web/DNS Rebinding Filter)');
+        return;
+      }
+    }
+
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, SECURITY_HEADERS));
       res.end('405 Method Not Allowed');
@@ -152,7 +213,7 @@ if (require.main === module) {
   const isLocalOnly = process.argv.includes('--local') || process.env.HOST === '127.0.0.1';
   const bindHost = isLocalOnly ? '127.0.0.1' : '0.0.0.0';
   const localIP = getLocalIP();
-  const server = http.createServer(createStaticServerHandler());
+  const server = http.createServer(createStaticServerHandler({ isLocalOnly }));
 
   server.listen(PORT, bindHost, () => {
     console.log('================================================================');
@@ -171,5 +232,7 @@ if (require.main === module) {
 module.exports = {
   createStaticServerHandler,
   resolveAllowedStaticPath,
+  isAllowedRequestHost,
+  extractHostnameFromHostHeader,
   SECURITY_HEADERS
 };

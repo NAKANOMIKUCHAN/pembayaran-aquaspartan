@@ -10,12 +10,12 @@
   <meta property="og:description" content="Sistem Manajemen Atlet, Presensi Latihan & Pembayaran SPP Renang" />
   <meta property="og:image" content="https://nakanomikuchan.github.io/pembayaran-aquaspartan/assets/logo.png" />
   <meta name="referrer" content="no-referrer" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://*.firebaseio.com https://*.firebasedatabase.app; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:* wss://*.firebaseio.com wss://*.firebasedatabase.app; object-src 'none'; base-uri 'self'; form-action 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com/firebasejs/ https://*.firebaseio.com https://*.firebasedatabase.app; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com https://firebase.googleapis.com https://pembayaran-aquaspartan.firebaseapp.com https://www.gstatic.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app https://nominatim.openstreetmap.org https://api.bigdatacloud.net https://ipwho.is https://get.geojs.io https://*.workers.dev http://localhost:* http://127.0.0.1:*; frame-src 'none'; worker-src 'self'; manifest-src 'self'; media-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>Aqua Spartan Swimming Club — Sistem Manajemen & Pembayaran SPP</title>
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=35" />
+  <link rel="stylesheet" href="css/app.css?v=36" />
 </head>
 <body class="auth-locked">
 
@@ -1168,12 +1168,20 @@
                 <input type="url" id="set-wa-gw-url" class="input-control" placeholder="Contoh: https://aqua-wa-proxy.subdomain.workers.dev" />
               </div>
               <div style="font-size:0.75rem;color:var(--slate-500);line-height:1.45;">
-                🔒 Setiap permintaan ke Proxy diverifikasi menggunakan <strong>Firebase Admin ID Token</strong>. Tanpa token Admin yang sah, server proxy otomatis menolak permintaan.
+                🔒 Setiap permintaan ke Proxy diverifikasi menggunakan <strong>Firebase Admin ID Token</strong> dan melewati <strong>Web &amp; Domain Filtering</strong> (hanya mengizinkan <code>*.workers.dev</code> HTTPS atau <code>http://localhost</code> / <code>http://127.0.0.1</code>; memblokir IP privat/metadata, shortener, dan domain internal).
               </div>
               <button type="submit" class="btn btn-primary">
                 💾 Simpan Konfigurasi Proxy WA Gateway
               </button>
             </form>
+            <div class="auth-hint-box" style="margin-top:12px;margin-bottom:0;font-size:0.76rem;line-height:1.5;">
+              🛡️ <strong>Web &amp; Domain Filtering Aktif:</strong>
+              <ul style="margin:4px 0 0 18px;">
+                <li><strong>CSP Allowlist Ketat:</strong> hanya mengizinkan koneksi ke domain Firebase resmi, Geocoding/IP resmi, dan Proxy terdaftar.</li>
+                <li><strong>Filter URL &amp; Anti-SSRF:</strong> memblokir link pendek/phishing, skema berbahaya, kredensial di URL, dan IP internal.</li>
+                <li><strong>Filter Domain Email:</strong> menolak email sementara (disposable) dan domain lokal/invalid saat mendaftarkan akun Pelatih.</li>
+              </ul>
+            </div>
           </div>
         </div>
       </div>
@@ -1660,19 +1668,20 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=35"></script>
-  <script src="js/signature-data.js?v=35"></script>
-  <script src="js/firebase-auth.js?v=35"></script>
-  <script src="js/maintenance.js?v=35"></script>
-  <script src="js/coach-monitor.js?v=35"></script>
-  <script src="js/app.js?v=35"></script>
-  <script src="js/students.js?v=35"></script>
-  <script src="js/payments.js?v=35"></script>
-  <script src="js/attendance.js?v=35"></script>
-  <script src="js/reports.js?v=35"></script>
-  <script src="js/receipt-card.js?v=35"></script>
-  <script src="js/whatsapp.js?v=35"></script>
-  <script src="js/settings.js?v=35"></script>
+  <script src="js/logo-data.js?v=36"></script>
+  <script src="js/signature-data.js?v=36"></script>
+  <script src="js/web-filter.js?v=36"></script>
+  <script src="js/firebase-auth.js?v=36"></script>
+  <script src="js/maintenance.js?v=36"></script>
+  <script src="js/coach-monitor.js?v=36"></script>
+  <script src="js/app.js?v=36"></script>
+  <script src="js/students.js?v=36"></script>
+  <script src="js/payments.js?v=36"></script>
+  <script src="js/attendance.js?v=36"></script>
+  <script src="js/reports.js?v=36"></script>
+  <script src="js/receipt-card.js?v=36"></script>
+  <script src="js/whatsapp.js?v=36"></script>
+  <script src="js/settings.js?v=36"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

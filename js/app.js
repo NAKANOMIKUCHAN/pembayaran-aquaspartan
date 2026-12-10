@@ -18,13 +18,23 @@ function escapeHtml(str) {
 }
 
 function sanitizeSafeMapUrl(url) {
+  if (typeof validateSafeMapUrl === 'function') {
+    return validateSafeMapUrl(url);
+  }
   const raw = String(url || '').trim();
   if (!raw) return '';
   try {
     const parsed = new URL(raw);
-    if (parsed.protocol !== 'https:') return '';
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return '';
     const host = parsed.hostname.toLowerCase();
-    if (host === 'www.google.com' || host === 'google.com' || host === 'maps.google.com') {
+    if (host === 'maps.google.com') {
+      if (parsed.pathname === '/' || parsed.pathname === '/maps' || parsed.pathname.startsWith('/maps/')) {
+        return parsed.href;
+      }
+      return '';
+    }
+    if ((host === 'www.google.com' || host === 'google.com') &&
+        (parsed.pathname === '/maps' || parsed.pathname.startsWith('/maps/'))) {
       return parsed.href;
     }
   } catch (e) {}

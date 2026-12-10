@@ -80,6 +80,15 @@ Token API (seperti Fonnte) **tidak lagi disimpan** di browser maupun di Firebase
 
 ---
 
-## 6. Amankan Repositori GitHub
+## 6. Web & Domain Filtering (CSP Allowlist, Anti-SSRF & Filter Email)
+Aplikasi kini dilengkapi lapisan **Web & Domain Filtering** di sisi web, server lokal, dan WA Proxy:
+- **CSP Domain Allowlist Ketat** ([index.html](./index.html) & [server.js](./server.js)): koneksi keluar (`connect-src`) dibatasi hanya ke domain Firebase resmi, layanan geocoding/IP resmi, `*.workers.dev`, dan `localhost`/`127.0.0.1` (tidak lagi mengizinkan `https:` bebas). Jika Anda menghosting `wa-proxy` di domain VPS kustom selain `*.workers.dev`, tambahkan domain HTTPS tersebut ke `connect-src` di `index.html` dan `server.js`.
+- **Filter URL, Proxy & Anti-SSRF** ([js/web-filter.js](./js/web-filter.js)): memblokir URL dengan kredensial (`user:pass@`), shortener (`bit.ly`, `tinyurl.com`, dll.), IP privat/metadata (`169.254.169.254`, `10.x`, `192.168.x`, `172.16-31.x`), serta tautan Google non-`/maps` (`google.com/url?...`).
+- **Filter Domain Email**: pendaftaran akun Pelatih menolak domain email sementara (*disposable email* seperti `yopmail.com`, `mailinator.com`, dll.), punycode (`xn--`), IP literal, dan domain internal (`.local`, `.internal`, `.test`).
+- **Proteksi DNS Rebinding & Ekstensi Server** ([server.js](./server.js)): memvalidasi header `Host` dan membatasi ekstensi file yang dapat diakses di `css/`, `js/`, `assets/`.
+
+---
+
+## 7. Amankan Repositori GitHub
 - Jika repo ini masih **Public** di GitHub, ubah menjadi **Private** di GitHub → Settings → Danger Zone → Change repository visibility (jika tidak memakai GitHub Pages gratis yang mewajibkan repo public), **atau** buat repo baru yang bersih jika ingin menghapus riwayat commit lama yang sempat berisi hash password terdahulu.
 - Untuk menjalankan aplikasi di Windows secara lokal, gunakan [`Buka_Aplikasi.bat`](./Buka_Aplikasi.bat) (otomatis memakai `http://127.0.0.1:8080` agar Firebase Auth berjalan di origin HTTP yang aman).

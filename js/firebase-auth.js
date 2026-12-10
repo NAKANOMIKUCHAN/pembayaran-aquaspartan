@@ -551,11 +551,20 @@ async function handleAdminLoginSubmit(event) {
   event.preventDefault();
   showLoginError("");
 
-  const email = (document.getElementById("login-email")?.value || "").trim();
+  const rawEmail = (document.getElementById("login-email")?.value || "").trim();
   const password = document.getElementById("login-password")?.value || "";
-  if (!email || !password) {
+  if (!rawEmail || !password) {
     showLoginError("Masukkan Email Admin dan Password.");
     return;
+  }
+  let email = rawEmail;
+  if (typeof validateFilteredEmail === "function") {
+    const emailCheck = validateFilteredEmail(rawEmail, { blockDisposable: true, allowTestTlds: true });
+    if (!emailCheck.valid) {
+      showLoginError(emailCheck.reason);
+      return;
+    }
+    email = emailCheck.normalized;
   }
 
   setLoginSubmitting("admin", true);
@@ -635,11 +644,20 @@ async function handleCoachLoginSubmit(event) {
   if (event) event.preventDefault();
   showLoginError("");
 
-  const email = (document.getElementById("login-coach-email")?.value || "").trim();
+  const rawEmail = (document.getElementById("login-coach-email")?.value || "").trim();
   const password = document.getElementById("login-coach-password")?.value || "";
-  if (!email || !password) {
+  if (!rawEmail || !password) {
     showLoginError("Masukkan Email Pelatih dan Password yang diberikan Admin.");
     return;
+  }
+  let email = rawEmail;
+  if (typeof validateFilteredEmail === "function") {
+    const emailCheck = validateFilteredEmail(rawEmail, { blockDisposable: true, allowTestTlds: true });
+    if (!emailCheck.valid) {
+      showLoginError(emailCheck.reason);
+      return;
+    }
+    email = emailCheck.normalized;
   }
 
   setLoginSubmitting("pelatih", true);
@@ -1545,14 +1563,24 @@ async function handleCreateCoachAccountSubmit(event) {
 
   const name = (document.getElementById("new-coach-name")?.value || "").trim();
   const phone = (document.getElementById("new-coach-phone")?.value || "").trim();
-  const email = (document.getElementById("new-coach-email")?.value || "").trim();
+  const rawEmail = (document.getElementById("new-coach-email")?.value || "").trim();
   const password = document.getElementById("new-coach-password")?.value || "";
 
-  if (!name || !email || password.length < 8) {
+  if (!name || !rawEmail || password.length < 8) {
     if (typeof showToast === "function") {
       showToast("Isi Nama, Email valid, dan Password minimal 8 karakter!", "error");
     }
     return false;
+  }
+
+  let email = rawEmail;
+  if (typeof validateFilteredEmail === "function") {
+    const emailCheck = validateFilteredEmail(rawEmail, { blockDisposable: true, allowTestTlds: false });
+    if (!emailCheck.valid) {
+      if (typeof showToast === "function") showToast(emailCheck.reason, "error");
+      return false;
+    }
+    email = emailCheck.normalized;
   }
 
   let secondaryApp = null;
@@ -1613,11 +1641,21 @@ async function handleLinkCoachUidSubmit(event) {
   const uid = (document.getElementById("link-coach-uid")?.value || "").trim();
   const name = (document.getElementById("link-coach-name")?.value || "").trim();
   const phone = (document.getElementById("link-coach-phone")?.value || "").trim();
-  const email = (document.getElementById("link-coach-email")?.value || "").trim();
+  const rawEmail = (document.getElementById("link-coach-email")?.value || "").trim();
 
   if (!isValidFirebaseKeySegment(uid) || !name) {
     if (typeof showToast === "function") showToast("UID Firebase yang valid dan Nama Pelatih wajib diisi!", "error");
     return false;
+  }
+
+  let email = rawEmail;
+  if (rawEmail && typeof validateFilteredEmail === "function") {
+    const emailCheck = validateFilteredEmail(rawEmail, { blockDisposable: true, allowTestTlds: false });
+    if (!emailCheck.valid) {
+      if (typeof showToast === "function") showToast(emailCheck.reason, "error");
+      return false;
+    }
+    email = emailCheck.normalized;
   }
 
   try {

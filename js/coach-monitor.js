@@ -25,15 +25,20 @@ function escapeMonitorHtml(str) {
 }
 
 function sanitizeSafeProxyEndpoint(rawUrl) {
+  if (typeof validateWaProxyUrl === "function") {
+    const check = validateWaProxyUrl(rawUrl);
+    return check.valid ? check.url : "";
+  }
   const clean = String(rawUrl || "").trim();
   if (!clean) return "";
   try {
     const parsed = new URL(clean);
+    if (parsed.username || parsed.password) return "";
     const host = parsed.hostname.toLowerCase();
-    if (parsed.protocol === "https:") return parsed.href;
-    if (parsed.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) {
+    if ((host === "localhost" || host === "127.0.0.1") && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
       return parsed.href;
     }
+    if (parsed.protocol === "https:" && host.endsWith(".workers.dev")) return parsed.href;
   } catch (e) {}
   return "";
 }
@@ -100,6 +105,13 @@ function getCoachAttendanceLink() {
 // =========================================================================
 async function fetchJsonWithTimeout(url, timeoutMs = 4500) {
   if (typeof fetch !== "function") return null;
+  if (typeof validateOutboundApiUrl === "function") {
+    const check = validateOutboundApiUrl(url);
+    if (!check.valid) {
+      console.warn("Outbound request blocked by Web & Domain Filtering:", check.reason);
+      return null;
+    }
+  }
   let timer = null;
   let controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   try {
@@ -1206,7 +1218,16 @@ async function dispatchWhatsAppGateway(waPhone, message, targetCoachName, linkUr
   const cfg = latestWaGatewayConfig || {};
   const endpoint = sanitizeSafeProxyEndpoint(cfg.url);
   if (!cfg.enabled || !endpoint) {
-    throw new Error("Proxy WA Gateway belum diaktifkan atau URL tidak valid (wajib HTTPS / localhost).");
+    throw new Error("Proxy WA Gateway belum diaktifkan atau URL diblokir oleh Web & Domain Filtering.");
+  }
+
+  let safeLinkUrl = linkUrl || "";
+  if (safeLinkUrl && typeof validateAppOriginLink === "function") {
+    const linkCheck = validateAppOriginLink(safeLinkUrl);
+    if (!linkCheck.valid) {
+      throw new Error(linkCheck.reason);
+    }
+    safeLinkUrl = linkCheck.url;
   }
 
   const idToken = typeof getFirebaseAuthIdToken === "function" ? await getFirebaseAuthIdToken() : "";
@@ -1227,7 +1248,7 @@ async function dispatchWhatsAppGateway(waPhone, message, targetCoachName, linkUr
       phone: waPhone,
       message,
       coachName: targetCoachName,
-      linkUrl
+      linkUrl: safeLinkUrl
     })
   });
   return parseWaGatewayResponse(res);
@@ -1240,7 +1261,7 @@ async function sendPdfViaWhatsAppGateway(waPhone, caption, pdfBlob, fileName, ex
   const cfg = latestWaGatewayConfig || {};
   const endpoint = sanitizeSafeProxyEndpoint(cfg.url);
   if (!cfg.enabled || !endpoint) {
-    throw new Error("Proxy WA Gateway belum diaktifkan atau URL tidak valid (wajib HTTPS / localhost).");
+    throw new Error("Proxy WA Gateway belum diaktifkan atau URL diblokir oleh Web & Domain Filtering.");
   }
 
   const idToken = typeof getFirebaseAuthIdToken === "function" ? await getFirebaseAuthIdToken() : "";

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aqua-spartan-cache-v35';
+const CACHE_NAME = 'aqua-spartan-cache-v36';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const ASSETS_TO_CACHE = [
   './assets/signature.png',
   './js/logo-data.js',
   './js/signature-data.js',
+  './js/web-filter.js',
   './js/firebase-auth.js',
   './js/maintenance.js',
   './js/coach-monitor.js',

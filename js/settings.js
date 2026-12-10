@@ -157,7 +157,11 @@ function removePackage(idx) {
 }
 
 function parsePoolCoordinatesInput(raw) {
-  const m = /(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/.exec(String(raw || ''));
+  const trimmed = String(raw || '').trim();
+  if (/^https?:\/\//i.test(trimmed) && typeof sanitizeSafeMapUrl === 'function') {
+    if (!sanitizeSafeMapUrl(trimmed)) return null;
+  }
+  const m = /(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/.exec(trimmed);
   if (!m) return null;
   const lat = Number(Number(m[1]).toFixed(6));
   const lng = Number(Number(m[2]).toFixed(6));
@@ -289,6 +293,10 @@ async function geocodePoolFromAddressInput() {
   showToast("Mencari koordinat dari alamat kolam...", "info");
   try {
     const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=id&q=${encodeURIComponent(query)}`;
+    if (typeof validateOutboundApiUrl === 'function') {
+      const check = validateOutboundApiUrl(url);
+      if (!check.valid) throw new Error(check.reason);
+    }
     const data = typeof fetchJsonWithTimeout === 'function'
       ? await fetchJsonWithTimeout(url, 6000)
       : await fetch(url).then(r => r.ok ? r.json() : null);
@@ -339,10 +347,22 @@ async function handleSaveWaGatewaySettings(event) {
   const enabled = Boolean(document.getElementById('set-wa-gw-enabled')?.checked);
   const provider = document.getElementById('set-wa-gw-provider')?.value || 'fonnte';
   const rawUrl = (document.getElementById('set-wa-gw-url')?.value || '').trim();
-  const safeUrl = typeof sanitizeSafeProxyEndpoint === 'function' ? sanitizeSafeProxyEndpoint(rawUrl) : rawUrl;
+  let safeUrl = '';
+  let filterReason = "Isi URL Backend Proxy WA Gateway yang valid (wajib HTTPS *.workers.dev atau http://localhost / http://127.0.0.1)!";
+  if (rawUrl) {
+    if (typeof validateWaProxyUrl === 'function') {
+      const check = validateWaProxyUrl(rawUrl);
+      safeUrl = check.valid ? check.url : '';
+      if (!check.valid && check.reason) filterReason = check.reason;
+    } else if (typeof sanitizeSafeProxyEndpoint === 'function') {
+      safeUrl = sanitizeSafeProxyEndpoint(rawUrl);
+    } else {
+      safeUrl = rawUrl;
+    }
+  }
 
-  if (enabled && !safeUrl) {
-    showToast("Isi URL Backend Proxy WA Gateway yang valid (wajib HTTPS atau http://localhost)!", "error");
+  if ((enabled || rawUrl) && !safeUrl) {
+    showToast(filterReason, "error");
     return false;
   }
 

@@ -14,6 +14,90 @@ const DEFAULT_ALLOWED_ORIGINS = [
   "http://localhost:8080",
   "http://127.0.0.1:8080"
 ];
+const BLOCKED_SHORTENERS = new Set(["bit.ly", "tinyurl.com", "t.co", "goo.gl", "shorturl.at", "s.id", "cutt.ly", "rb.gy", "is.gd", "ow.ly"]);
+
+function normalizeHost(hostname) {
+  return String(hostname || "").trim().toLowerCase().replace(/\.+$/, "");
+}
+
+function isPrivateOrReservedIpHost(hostname) {
+  const clean = normalizeHost(hostname);
+  if (!clean) return true;
+  if (/^\d+$/.test(clean) || /^0x[0-9a-f]+$/i.test(clean)) return true;
+  if (clean.startsWith("[") || clean.includes(":")) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(clean);
+  if (!m) return false;
+  const octets = m.slice(1).map(n => parseInt(n, 10));
+  if (octets.some(n => Number.isNaN(n) || n < 0 || n > 255)) return true;
+  const [a, b] = octets;
+  return (
+    a === 0 || a === 10 || a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 192 && b === 0) ||
+    a >= 224
+  );
+}
+
+function validateUpstreamEndpoint(rawUrl, provider, env = process.env) {
+  const clean = String(rawUrl || "").trim();
+  let parsed;
+  try {
+    parsed = new URL(clean);
+  } catch (e) {
+    return { valid: false, reason: "WA_ENDPOINT_URL tidak valid." };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, reason: "WA_ENDPOINT_URL tidak boleh berisi kredensial." };
+  }
+  const host = normalizeHost(parsed.hostname);
+  const allowLocal = String((env && env.ALLOW_LOCAL_UPSTREAM) || "").toLowerCase() === "true";
+  if ((host === "localhost" || host === "127.0.0.1") && allowLocal &&
+      /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:[/?#]|$)/i.test(clean) &&
+      (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+    return { valid: true, url: parsed.href };
+  }
+  if (parsed.protocol !== "https:") {
+    return { valid: false, reason: "WA_ENDPOINT_URL wajib menggunakan HTTPS." };
+  }
+  if (isPrivateOrReservedIpHost(host)) {
+    return { valid: false, reason: "WA_ENDPOINT_URL diblokir (IP privat/metadata tidak diizinkan)." };
+  }
+  if (host.includes("xn--") || /\.(local|internal|localhost|arpa|onion)$/i.test(host) || BLOCKED_SHORTENERS.has(host)) {
+    return { valid: false, reason: "Domain WA_ENDPOINT_URL diblokir oleh Web & Domain Filtering." };
+  }
+  const customAllowed = String((env && env.ALLOWED_UPSTREAM_HOSTS) || "")
+    .split(",").map(s => normalizeHost(s)).filter(Boolean);
+  if (customAllowed.length > 0) {
+    const matched = customAllowed.some(allowed => host === allowed || host.endsWith(`.${allowed}`));
+    if (!matched) {
+      return { valid: false, reason: `Host upstream "${host}" tidak ada dalam ALLOWED_UPSTREAM_HOSTS.` };
+    }
+  } else if (provider === "fonnte" && host !== "api.fonnte.com" && !host.endsWith(".fonnte.com")) {
+    return { valid: false, reason: "Endpoint provider Fonnte harus mengarah ke *.fonnte.com." };
+  }
+  return { valid: true, url: parsed.href };
+}
+
+function validatePayloadLinkUrl(linkUrl, env = process.env) {
+  if (!linkUrl) return { valid: true };
+  let parsed;
+  try {
+    parsed = new URL(String(linkUrl).trim());
+  } catch (e) {
+    return { valid: false, reason: "linkUrl tidak valid." };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, reason: "linkUrl tidak boleh berisi kredensial." };
+  }
+  const allowed = getAllowedOrigins(env);
+  if (!allowed.includes(parsed.origin)) {
+    return { valid: false, reason: "linkUrl diblokir karena domain tidak sesuai ALLOWED_ORIGINS." };
+  }
+  return { valid: true };
+}
 
 function loadDotEnvIfPresent(envFilePath = path.join(__dirname, ".env")) {
   try {
@@ -193,9 +277,23 @@ function createProxyRequestHandler(options = {}) {
     }
 
     const provider = String(payload.provider || env.WA_PROVIDER || "fonnte").toLowerCase();
-    const endpoint = env.WA_ENDPOINT_URL || (provider === "fonnte" ? "https://api.fonnte.com/send" : "");
-    if (!endpoint) {
+    const rawEndpoint = env.WA_ENDPOINT_URL || (provider === "fonnte" ? "https://api.fonnte.com/send" : "");
+    if (!rawEndpoint) {
       return sendJson(res, 500, { status: false, error: "WA_ENDPOINT_URL belum dikonfigurasi." }, origin, env);
+    }
+    const endpointCheck = validateUpstreamEndpoint(rawEndpoint, provider, env);
+    if (!endpointCheck.valid) {
+      return sendJson(res, 403, { status: false, error: endpointCheck.reason }, origin, env);
+    }
+    const endpoint = endpointCheck.url;
+
+    const linkCheck = validatePayloadLinkUrl(payload.linkUrl, env);
+    if (!linkCheck.valid) {
+      return sendJson(res, 400, { status: false, error: linkCheck.reason }, origin, env);
+    }
+    const msgText = String(payload.message || "");
+    if (msgText.length > 4096 || /(?:javascript|vbscript|data\s*:\s*text\/html)\s*:/i.test(msgText)) {
+      return sendJson(res, 400, { status: false, error: "Pesan mengandung skema terlarang atau melebihi batas panjang." }, origin, env);
     }
 
     try {
@@ -282,5 +380,7 @@ if (require.main === module) {
 module.exports = {
   createProxyRequestHandler,
   getAllowedOrigins,
-  buildCorsHeaders
+  buildCorsHeaders,
+  validateUpstreamEndpoint,
+  validatePayloadLinkUrl
 };
