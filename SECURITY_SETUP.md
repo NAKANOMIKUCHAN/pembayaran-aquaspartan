@@ -59,7 +59,8 @@ Agar sistem pertahanan di server aktif 100% (memblokir akses langsung `curl` / D
 Setelah Admin pertama login ke aplikasi web:
 - Buka tab **Monitor Pelatih → Kelola Akun Login Pelatih (Firebase Auth)**.
 - Tambahkan Nama, No. WA, Email, dan Password awal untuk masing-masing pelatih, **atau** buat user di Firebase Console → Authentication lalu tempel UID-nya di panel tersebut.
-- Jika pelatih keluar/berhenti, klik **Nonaktifkan Akses** — akses database pelatih tersebut langsung terblokir di server Firebase secara real-time.
+- Jika pelatih izin/cuti sementara, klik **Nonaktifkan** — akses database pelatih tersebut langsung terblokir di server Firebase secara real-time.
+- Jika pelatih sudah keluar/berhenti, klik **Hapus Akun** — akun dihapus dari daftar pelatih dan seluruh akses login/database pelatih tersebut langsung dicabut otomatis (termasuk sesi yang sedang aktif di perangkat pelatih). *(Catatan: entri email di Firebase Console → Authentication tetap terblokir total oleh Database Rules; Anda hanya perlu menghapusnya di Firebase Console jika suatu saat ingin mendaftarkan ulang email yang persis sama.)*
 
 ---
 

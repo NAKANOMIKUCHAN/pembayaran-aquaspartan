@@ -53,6 +53,10 @@ let activeVerifiedSession = null;
 let latestDeviceLocks = {};
 let latestAdminProfiles = {};
 let latestCoachAccounts = {};
+let hasLoadedCoachAccounts = false;
+let coachSecurityWatchRef = null;
+let coachSecurityWatchHandler = null;
+const deletingCoachUids = new Set();
 let selectedLoginRole = "admin";
 let adminRefreshTimer = null;
 let lastMirroredRosterJson = "";
@@ -267,6 +271,17 @@ function attachConnectionWatcher() {
     if (session.roleType === "admin" && localStorage.getItem(PENDING_SYNC_KEY) === "1") {
       pushStateToFirebase();
     } else if (session.roleType === "pelatih") {
+      if (firebaseAuth && firebaseAuth.currentUser) {
+        resolveUserRoleFromServer(firebaseAuth.currentUser)
+          .then((roleInfo) => {
+            const cur = getActiveSession();
+            if (!cur || cur.roleType !== "pelatih" || cur.uid !== session.uid) return;
+            if (!roleInfo || roleInfo.roleType !== "pelatih") {
+              forceLogout("Akun Pelatih Anda telah dihapus atau aksesnya dicabut oleh Admin.");
+            }
+          })
+          .catch(() => {});
+      }
       if (localStorage.getItem(PENDING_ATTENDANCE_SYNC_KEY) === "1") {
         pushAttendanceOnlyToFirebase();
       }
@@ -292,6 +307,16 @@ function updateCloudStatusPill(stateOverride) {
   }
 
   if (isFirebaseConnected) {
+    if (typeof isMaintenanceEnabled === "function" && isMaintenanceEnabled()) {
+      const overdue = typeof isMaintenanceOverdue === "function" && isMaintenanceOverdue();
+      const dotColor = overdue ? "#ef4444" : "#f59e0b";
+      textEl.textContent = "Server Sedang Maintenance";
+      if (dotEl) {
+        dotEl.style.background = dotColor;
+        dotEl.style.boxShadow = `0 0 8px ${dotColor}`;
+      }
+      return;
+    }
     textEl.textContent = "Server Sedang Aktif";
     if (dotEl) {
       dotEl.style.background = "#10b981";
@@ -394,6 +419,10 @@ function resetLoginRateLimit() {
 function mapFirebaseAuthErrorMessage(err) {
   const code = (err && err.code) || "";
   if (code === "auth/invalid-email") return "Format email tidak valid.";
+  if (code === "auth/email-already-in-use") {
+    return "Email ini sudah terdaftar di Firebase Auth (misalnya dari akun lama yang pernah dihapus). Gunakan email lain, hapus user di Firebase Console → Authentication, atau hubungkan UID-nya di panel Daftarkan UID.";
+  }
+  if (code === "auth/weak-password") return "Password terlalu lemah. Gunakan minimal 8 karakter kombinasi huruf dan angka.";
   if (code === "auth/user-disabled") return "Akun ini telah dinonaktifkan oleh administrator.";
   if (code === "auth/user-not-found" || code === "auth/wrong-password" || code === "auth/invalid-credential") {
     return "Email atau password salah.";
@@ -636,7 +665,7 @@ async function handleCoachLoginSubmit(event) {
 
     if (!roleInfo) {
       await firebaseAuth.signOut();
-      throw new Error("Akun Pelatih belum terdaftar atau telah dinonaktifkan oleh Admin.");
+      throw new Error("Akun Pelatih belum terdaftar, telah dihapus, atau dinonaktifkan oleh Admin.");
     }
     if (roleInfo.roleType !== "pelatih") {
       await firebaseAuth.signOut();
@@ -731,6 +760,9 @@ function unlockAppShell(session, opts = {}) {
     }
   }
 
+  if (typeof renderMaintenanceOverlayUI === "function") {
+    renderMaintenanceOverlayUI();
+  }
   startFirebaseRealtimeSync();
 }
 
@@ -751,6 +783,14 @@ function detachAllFirebaseListeners() {
   if (typeof resetMaintenanceListenersState === "function") {
     resetMaintenanceListenersState();
   }
+
+  if (coachSecurityWatchRef && coachSecurityWatchHandler) {
+    try {
+      coachSecurityWatchRef.off("value", coachSecurityWatchHandler);
+    } catch (e) {}
+  }
+  coachSecurityWatchRef = null;
+  coachSecurityWatchHandler = null;
 
   if (firebaseDb) {
     firebaseDb.ref(`${FIREBASE_ROOT_PATH}/settings`).off();
@@ -774,13 +814,21 @@ function detachAllFirebaseListeners() {
 }
 
 async function forceLogout(reason) {
+  const prevUid = activeVerifiedSession && activeVerifiedSession.uid;
   activeVerifiedSession = null;
   latestDeviceLocks = {};
   latestAdminProfiles = {};
   latestCoachAccounts = {};
+  hasLoadedCoachAccounts = false;
   syncMeta.hasLoadedRemote = false;
 
   detachAllFirebaseListeners();
+
+  if (prevUid) {
+    try {
+      sessionStorage.removeItem(`AS_COACH_TAB_LOG_${prevUid}`);
+    } catch (e) {}
+  }
 
   try {
     if (firebaseAuth && firebaseAuth.currentUser) {
@@ -911,7 +959,11 @@ async function startFirebaseRealtimeSync() {
 
         db.ref(SECURITY_COACHES_PATH).on("value", (snap) => {
           latestCoachAccounts = snap.val() || {};
+          hasLoadedCoachAccounts = true;
           renderCoachAccountsPanel();
+          if (typeof renderCoachMonitorPanel === "function") {
+            renderCoachMonitorPanel();
+          }
         });
 
         db.ref(ADMIN_DEVICES_PATH).on("value", (snap) => {
@@ -1026,6 +1078,25 @@ async function startFirebaseRealtimeSync() {
     if (!isCoachSyncAttached) {
       isCoachSyncAttached = true;
 
+      const onCoachDataPermissionError = (err) => {
+        handleCoachPermissionFailure(err, session.uid);
+      };
+
+      const coachSecRef = db.ref(SECURITY_COACHES_PATH).child(session.uid);
+      coachSecurityWatchRef = coachSecRef;
+      coachSecurityWatchHandler = (snap) => {
+        const currentSession = getActiveSession();
+        if (!currentSession || currentSession.roleType !== "pelatih" || currentSession.uid !== session.uid) return;
+        const val = snap.val();
+        if (!val || val.active !== true) {
+          const msg = !val
+            ? "Akun Pelatih Anda telah dihapus oleh Admin dan aksesnya otomatis dicabut."
+            : "Akses akun Pelatih Anda telah dinonaktifkan oleh Admin.";
+          forceLogout(msg);
+        }
+      };
+      coachSecRef.on("value", coachSecurityWatchHandler, onCoachDataPermissionError);
+
       db.ref(CLUB_PUBLIC_PATH).on("value", (snap) => {
         const pub = snap.val() || {};
         appState.settings = {
@@ -1035,7 +1106,7 @@ async function startFirebaseRealtimeSync() {
         appState.packages = [];
         appState.payments = [];
         if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
-      });
+      }, onCoachDataPermissionError);
 
       db.ref(COACH_ROSTER_PATH).on("value", (snap) => {
         appState.students = normalizeArray(snap.val(), []).map(s => ({
@@ -1050,7 +1121,7 @@ async function startFirebaseRealtimeSync() {
         if (typeof saveCoachLocalCache === "function") saveCoachLocalCache();
         updateCloudStatusPill();
         if (typeof renderAttendance === "function") renderAttendance();
-      });
+      }, onCoachDataPermissionError);
 
       db.ref(ATTENDANCE_PATH).on("value", (snap) => {
         appState.attendance = normalizeAttendanceCollection(snap.val());
@@ -1058,7 +1129,7 @@ async function startFirebaseRealtimeSync() {
         if (typeof saveCoachLocalCache === "function") saveCoachLocalCache();
         updateCloudStatusPill();
         if (typeof renderAttendance === "function") renderAttendance();
-      });
+      }, onCoachDataPermissionError);
     }
   } catch (err) {
     console.warn("Firebase offline mode:", err.message);
@@ -1257,6 +1328,10 @@ function pushAttendanceOnlyToFirebase(targetSession = null) {
     })
     .catch((err) => {
       console.error("Firebase attendance update error:", err);
+      if (err && /permission_denied/i.test(err.message || "") && session.roleType === "pelatih") {
+        handleCoachPermissionFailure(err, session.uid);
+        return;
+      }
       localStorage.setItem(PENDING_ATTENDANCE_SYNC_KEY, "1");
       updateCloudStatusPill();
     });
@@ -1379,8 +1454,35 @@ async function releaseDeviceSlot(entryKey) {
 }
 
 // =========================================================================
-// ADMIN: KELOLA AKUN PELATIH (CREATE / LINK UID / ACTIVATE / REVOKE)
+// ADMIN: KELOLA AKUN PELATIH (CREATE / LINK UID / ACTIVATE / REVOKE / DELETE)
 // =========================================================================
+function isValidFirebaseKeySegment(key) {
+  return typeof key === "string" && key.trim().length > 0 && !/[.#$\[\]/]/.test(key);
+}
+
+function hasCoachAccountsLoaded() {
+  return Boolean(hasLoadedCoachAccounts);
+}
+
+async function handleCoachPermissionFailure(err, expectedUid) {
+  const currentSession = getActiveSession();
+  if (!currentSession || currentSession.roleType !== "pelatih") return;
+  if (expectedUid && currentSession.uid !== expectedUid) return;
+  if (!err || !/permission_denied/i.test(err.message || "")) return;
+  // During scheduled maintenance, coaches remain on the maintenance lock screen
+  if (typeof isMaintenanceEnabled === "function" && isMaintenanceEnabled()) return;
+
+  try {
+    const user = firebaseAuth && firebaseAuth.currentUser;
+    const roleInfo = user ? await resolveUserRoleFromServer(user) : null;
+    if (!roleInfo || roleInfo.roleType !== "pelatih") {
+      forceLogout("Akun Pelatih Anda telah dihapus atau aksesnya dicabut oleh Admin.");
+    }
+  } catch (e) {
+    forceLogout("Sesi Pelatih Anda telah berakhir atau aksesnya dicabut oleh Admin.");
+  }
+}
+
 function renderCoachAccountsPanel() {
   const container = document.getElementById("coach-accounts-list");
   if (!container) return;
@@ -1401,6 +1503,7 @@ function renderCoachAccountsPanel() {
 
   container.innerHTML = entries.map(c => {
     const isActive = c.active === true;
+    const isDeleting = deletingCoachUids.has(c.uid);
     const statusBadge = isActive
       ? `<span class="badge badge-paid">✓ Aktif</span>`
       : `<span class="badge badge-unpaid">✕ Dicabut</span>`;
@@ -1416,11 +1519,21 @@ function renderCoachAccountsPanel() {
           </div>
           <div style="font-size:0.7rem;color:var(--slate-400);font-family:monospace;">UID: ${esc(c.uid)}</div>
         </div>
-        <button type="button" class="btn btn-sm ${isActive ? 'btn-danger-outline' : 'btn-success'}"
-          data-coach-uid="${esc(c.uid)}" data-next-active="${isActive ? '0' : '1'}"
-          onclick="toggleCoachAccountActive(this.getAttribute('data-coach-uid'), this.getAttribute('data-next-active') === '1')">
-          ${isActive ? '🔒 Nonaktifkan Akses' : '🔓 Aktifkan Kembali'}
-        </button>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm ${isActive ? 'btn-outline' : 'btn-success'}"
+            data-coach-uid="${esc(c.uid)}" data-next-active="${isActive ? '0' : '1'}"
+            ${isDeleting ? "disabled" : ""}
+            onclick="toggleCoachAccountActive(this.getAttribute('data-coach-uid'), this.getAttribute('data-next-active') === '1')">
+            ${isActive ? '🔒 Nonaktifkan' : '🔓 Aktifkan Kembali'}
+          </button>
+          <button type="button" class="btn btn-sm btn-danger"
+            data-coach-uid="${esc(c.uid)}"
+            ${isDeleting ? "disabled" : ""}
+            onclick="deleteCoachAccount(this.getAttribute('data-coach-uid'))"
+            title="Hapus akun Pelatih permanen &amp; cabut akses otomatis">
+            ${isDeleting ? '⏳ Menghapus...' : '🗑️ Hapus Akun'}
+          </button>
+        </div>
       </div>
     `;
   }).join("");
@@ -1502,15 +1615,15 @@ async function handleLinkCoachUidSubmit(event) {
   const phone = (document.getElementById("link-coach-phone")?.value || "").trim();
   const email = (document.getElementById("link-coach-email")?.value || "").trim();
 
-  if (!uid || !name) {
-    if (typeof showToast === "function") showToast("UID Firebase dan Nama Pelatih wajib diisi!", "error");
+  if (!isValidFirebaseKeySegment(uid) || !name) {
+    if (typeof showToast === "function") showToast("UID Firebase yang valid dan Nama Pelatih wajib diisi!", "error");
     return false;
   }
 
   try {
     await ensureFirebaseReady();
     const session = getActiveSession();
-    await firebaseDb.ref(`${SECURITY_COACHES_PATH}/${uid}`).set({
+    await firebaseDb.ref(SECURITY_COACHES_PATH).child(uid).set({
       uid,
       email,
       displayName: name,
@@ -1532,17 +1645,28 @@ async function handleLinkCoachUidSubmit(event) {
 }
 
 async function toggleCoachAccountActive(uid, nextActive) {
-  if (!requireAdminRole() || !uid) return false;
+  if (!requireAdminRole() || !isValidFirebaseKeySegment(uid)) return false;
   const target = latestCoachAccounts && latestCoachAccounts[uid];
-  const label = (target && target.displayName) || uid;
+  if (!target) {
+    if (typeof showToast === "function") showToast("Akun Pelatih tidak ditemukan.", "error");
+    return false;
+  }
+  const label = target.displayName || uid;
   const actionLabel = nextActive ? "mengaktifkan kembali" : "menonaktifkan & mencabut akses";
   if (!confirm(`Apakah Anda yakin ingin ${actionLabel} akun Pelatih "${label}"?`)) {
     return false;
   }
 
   try {
-    await ensureFirebaseReady();
-    await firebaseDb.ref(`${SECURITY_COACHES_PATH}/${uid}/active`).set(Boolean(nextActive));
+    await withTimeout(ensureFirebaseReady(), 7000, "Koneksi Firebase sedang offline.");
+    if (!isFirebaseConnected) {
+      throw new Error("Koneksi ke server Firebase sedang offline. Hubungkan internet agar perubahan akses tersinkron.");
+    }
+    await withTimeout(
+      firebaseDb.ref(SECURITY_COACHES_PATH).child(uid).child("active").set(Boolean(nextActive)),
+      7000,
+      "Timeout memperbarui status akun Pelatih di server Firebase."
+    );
     if (typeof showToast === "function") {
       showToast(
         nextActive ? `Akun "${label}" diaktifkan.` : `Akses akun "${label}" langsung dicabut dari server.`,
@@ -1553,6 +1677,63 @@ async function toggleCoachAccountActive(uid, nextActive) {
   } catch (err) {
     if (typeof showToast === "function") showToast(err.message || "Gagal memperbarui status Pelatih.", "error");
     return false;
+  }
+}
+
+async function deleteCoachAccount(uid) {
+  if (!requireAdminRole() || !isValidFirebaseKeySegment(uid)) return false;
+  if (deletingCoachUids.has(uid)) return false;
+
+  const target = latestCoachAccounts && latestCoachAccounts[uid];
+  if (!target) {
+    if (typeof showToast === "function") showToast("Akun Pelatih tidak ditemukan atau sudah dihapus.", "info");
+    return false;
+  }
+
+  const label = target.displayName || uid;
+  const emailInfo = target.email ? ` (${target.email})` : "";
+  const confirmMsg =
+    `Hapus permanen akun Pelatih "${label}"${emailInfo}?\n\n` +
+    `• Akses login & database pelatih ini akan OTOMATIS DICABUT seketika (termasuk jika sedang login di HP/browser lain).\n` +
+    `• Akun akan dihapus dari Daftar Akun Pelatih.\n` +
+    `• Riwayat absensi murid & log monitor lama tetap aman tersimpan.`;
+
+  if (!confirm(confirmMsg)) {
+    return false;
+  }
+
+  deletingCoachUids.add(uid);
+  renderCoachAccountsPanel();
+
+  try {
+    await withTimeout(ensureFirebaseReady(), 7000, "Koneksi Firebase sedang offline.");
+    if (!isFirebaseConnected) {
+      throw new Error("Koneksi ke server Firebase sedang offline. Hubungkan internet terlebih dahulu agar akun dapat dihapus dan aksesnya otomatis dicabut.");
+    }
+    await withTimeout(
+      firebaseDb.ref(SECURITY_COACHES_PATH).child(uid).remove(),
+      7000,
+      "Timeout menghapus akun Pelatih di server Firebase."
+    );
+
+    if (latestCoachAccounts && Object.prototype.hasOwnProperty.call(latestCoachAccounts, uid)) {
+      delete latestCoachAccounts[uid];
+    }
+    if (typeof renderCoachMonitorPanel === "function") {
+      renderCoachMonitorPanel();
+    }
+    if (typeof showToast === "function") {
+      showToast(`Akun Pelatih "${label}" berhasil dihapus dan seluruh aksesnya otomatis dicabut.`, "success");
+    }
+    return true;
+  } catch (err) {
+    if (typeof showToast === "function") {
+      showToast(err.message || "Gagal menghapus akun Pelatih.", "error");
+    }
+    return false;
+  } finally {
+    deletingCoachUids.delete(uid);
+    renderCoachAccountsPanel();
   }
 }
 
@@ -1592,7 +1773,7 @@ function bootstrapAuthAndApp() {
         try {
           const roleInfo = await resolveUserRoleFromServer(user);
           if (!roleInfo) {
-            await forceLogout("Akses akun ditolak atau telah dinonaktifkan oleh Admin.");
+            await forceLogout("Akses akun ditolak, telah dihapus, atau dinonaktifkan oleh Admin.");
             return;
           }
           if (roleInfo.roleType === "pelatih" && typeof isMaintenanceEnabled === "function" && isMaintenanceEnabled()) {

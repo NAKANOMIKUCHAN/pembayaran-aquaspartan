@@ -927,7 +927,20 @@ function renderCoachMonitorPanel() {
   const nowMs = Date.now();
   tbody.innerHTML = logs.map(l => {
     const dateLabel = typeof formatDateIndo === "function" ? formatDateIndo(l.loginDate) : l.loginDate;
-    const isRecent = (nowMs - (Number(l.lastSeenAt) || Number(l.loginAt) || 0)) < 20 * 60 * 1000 && l.loginDate === todayStr;
+    const accountsReady = typeof hasCoachAccountsLoaded === "function" && hasCoachAccountsLoaded();
+    const matchedCoachAccount = (accountsReady && l.coachUid && typeof latestCoachAccounts !== "undefined" && latestCoachAccounts)
+      ? latestCoachAccounts[l.coachUid]
+      : undefined;
+    const isCoachDeleted = Boolean(accountsReady && l.coachUid && !matchedCoachAccount);
+    const isCoachRevoked = Boolean(matchedCoachAccount && matchedCoachAccount.active !== true);
+    const isRecent = !isCoachDeleted && !isCoachRevoked &&
+      (nowMs - (Number(l.lastSeenAt) || Number(l.loginAt) || 0)) < 20 * 60 * 1000 &&
+      l.loginDate === todayStr;
+    const coachAccountStatusBadge = isCoachDeleted
+      ? `<span class="badge badge-unpaid" style="font-size:0.68rem;">Akun Dihapus</span>`
+      : (isCoachRevoked
+        ? `<span class="badge badge-unpaid" style="font-size:0.68rem;">Akses Dicabut</span>`
+        : (isRecent ? `<span class="badge badge-paid" style="font-size:0.68rem;">Aktif</span>` : ""));
     const coachPhone = resolveCoachPhoneForLog(l);
     const presence = evaluateCoachPoolPresence(l);
     const placeLabel = formatReadableLocationCell(l);
@@ -957,7 +970,7 @@ function renderCoachMonitorPanel() {
         <td>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <strong style="color:var(--navy-950);">${escapeMonitorHtml(l.coachName)}</strong>
-            ${isRecent ? `<span class="badge badge-paid" style="font-size:0.68rem;">Aktif</span>` : ""}
+            ${coachAccountStatusBadge}
           </div>
           <div style="font-size:0.76rem;color:var(--slate-600);margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <span>📱 ${coachPhone ? escapeMonitorHtml(coachPhone) : "<em style='color:var(--amber-600);'>Nomor WA belum diisi</em>"}</span>

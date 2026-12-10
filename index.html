@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=32" />
+  <link rel="stylesheet" href="css/app.css?v=35" />
 </head>
 <body class="auth-locked">
 
@@ -264,10 +264,10 @@
     </div>
     <div id="admin-maint-banner-actions" class="admin-maint-banner-actions" style="display:none;">
       <button type="button" class="btn btn-sm btn-outline" style="background:#fff;" onclick="switchTab('settings');setTimeout(()=>{document.getElementById('settings-maintenance-card')?.scrollIntoView({behavior:'smooth'});},80);">
-        📋 Request &amp; Jadwal
+        📋 Panel Maintenance
       </button>
-      <button type="button" class="btn btn-sm btn-success" onclick="openFinishMaintenanceModal()">
-        ✅ Selesaikan Maintenance
+      <button type="button" id="admin-maint-end-btn" class="btn btn-sm btn-success" onclick="openFinishMaintenanceModal()">
+        ⏹️ Akhiri Maintenance
       </button>
     </div>
   </div>
@@ -738,7 +738,7 @@
         <div class="card-header">
           <div class="card-title-group">
             <h2>🔐 Kelola Akun Login Pelatih (Firebase Auth)</h2>
-            <p>Buat akun Email &amp; Password untuk Pelatih agar hanya pelatih terdaftar yang bisa mengakses absensi. Akses dapat dicabut kapan saja.</p>
+            <p>Buat akun Email &amp; Password untuk Pelatih agar hanya pelatih terdaftar yang bisa mengakses absensi. Nonaktifkan sementara atau hapus akun secara permanen saat pelatih sudah keluar — akses otomatis langsung dicabut.</p>
           </div>
         </div>
 
@@ -796,6 +796,9 @@
         <div style="font-size:0.84rem;font-weight:700;color:var(--navy-900);margin-bottom:8px;">Daftar Akun Pelatih Terdaftar:</div>
         <div id="coach-accounts-list" style="display:flex;flex-direction:column;gap:8px;">
           <!-- Rendered via JS -->
+        </div>
+        <div class="auth-hint-box" style="margin-top:12px;margin-bottom:0;font-size:0.78rem;">
+          💡 <strong>Nonaktifkan</strong> hanya membekukan akses sementara (bisa diaktifkan lagi). Jika pelatih sudah keluar, klik <strong>🗑️ Hapus Akun</strong> agar akun dihapus dari daftar dan seluruh akses login/database langsung dicabut otomatis seketika.
         </div>
       </div>
     </section>
@@ -1092,13 +1095,27 @@
 
             <!-- Panel saat Maintenance sedang aktif -->
             <div id="maint-active-panel" style="display:none;">
-              <div class="auth-hint-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e;margin-bottom:12px;">
+              <div id="maint-active-meta-box" class="auth-hint-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e;margin-bottom:12px;">
                 <div id="maint-active-meta" style="font-weight:700;">-</div>
                 <div id="maint-panel-countdown" style="font-family:monospace;font-weight:700;margin-top:4px;">Sisa waktu: -</div>
+                <div id="maint-timing-status-box" style="font-size:0.78rem;margin-top:6px;line-height:1.4;">-</div>
               </div>
 
               <div id="maint-other-admin-notice" class="auth-hint-box" style="display:none;margin-bottom:12px;">
                 ℹ️ Anda bukan pengaktif maintenance ini. Setiap perubahan data yang Anda simpan akan dikirim sebagai <strong>Request Persetujuan</strong> ke Maintainer agar tidak bertabrakan.
+                <div id="maint-other-admin-end-wrap" style="display:none;margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e1;">
+                  <div style="font-size:0.78rem;color:#991b1b;font-weight:700;margin-bottom:8px;">
+                    ⏰ Waktu perkiraan sudah lewat (atau sesi Maintainer tidak aktif). Anda dapat mengakhiri maintenance sekarang agar server &amp; akses Pelatih kembali normal.
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm btn-success" onclick="openFinishMaintenanceModal()">
+                      ⏹️ Akhiri Maintenance Sekarang
+                    </button>
+                    <button type="button" class="btn btn-sm btn-danger-outline" onclick="forceCancelMaintenanceEmergency()">
+                      ⚠️ Batalkan Darurat (Data Lama)
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div id="maint-maintainer-controls" style="display:none;margin-bottom:14px;">
@@ -1109,7 +1126,7 @@
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
                   <button type="button" class="btn btn-success" style="flex:1;" onclick="openFinishMaintenanceModal()">
-                    ✅ Selesaikan Maintenance (Realisasikan / Batalkan)
+                    ⏹️ Akhiri Maintenance
                   </button>
                   <button type="button" class="btn btn-danger-outline" onclick="forceCancelMaintenanceEmergency()" title="Batalkan darurat dan pulihkan backup">
                     ⚠️ Batalkan Darurat
@@ -1573,34 +1590,35 @@
   </div>
 
   <!-- ========================================================================
-       MODAL 8: SELESAIKAN MAINTENANCE (REALISASIKAN SHADOW ATAU TIDAK USAH)
+       MODAL 8: AKHIRI MAINTENANCE (REALISASIKAN SHADOW ATAU PAKAI DATA LAMA)
        ======================================================================== -->
   <div id="maintenance-finish-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="modal-header">
-        <h3>✅ Selesaikan Maintenance</h3>
+        <h3>⏹️ Akhiri Maintenance</h3>
         <button class="modal-close-btn" onclick="closeModal('maintenance-finish-modal')">✕</button>
       </div>
       <div class="modal-body">
-        <p style="font-size:0.9rem;font-weight:700;color:var(--navy-950);margin-bottom:10px;">
+        <p id="maint-finish-question" style="font-size:0.9rem;font-weight:700;color:var(--navy-950);margin-bottom:10px;">
           Apakah perubahan Mode Bayangan selama maintenance ini mau direalisasikan ke website produksi, atau tidak usah?
         </p>
         <div id="maint-finish-summary" style="background:var(--slate-50);border:1px solid var(--border-color);border-radius:10px;padding:12px;margin-bottom:12px;font-size:0.82rem;"></div>
-        <div style="font-size:0.78rem;color:var(--slate-600);line-height:1.45;">
+        <div id="maint-finish-help" style="font-size:0.78rem;color:var(--slate-600);line-height:1.45;">
           • <strong>Realisasikan ke Website:</strong> perubahan bayangan + request Admin lain yang sudah disetujui akan disimpan permanen ke server.<br/>
-          • <strong>Tidak Usah:</strong> perubahan bayangan Anda dibatalkan dan website tetap memakai data backup sebelum maintenance (request Admin lain yang sudah disetujui tetap ikut disimpan aman).
+          • <strong>Tidak Usah:</strong> perubahan bayangan dibatalkan dan website tetap memakai data backup sebelum maintenance (request Admin lain yang sudah disetujui tetap ikut disimpan aman).
         </div>
       </div>
       <div class="modal-footer" style="flex-wrap:wrap;gap:8px;">
         <button type="button" class="btn btn-outline" onclick="closeModal('maintenance-finish-modal')">Kembali</button>
-        <button type="button" class="btn btn-danger-outline" onclick="discardShadowAndFinishMaintenance()">↩️ Tidak Usah (Pakai Data Lama)</button>
-        <button type="button" class="btn btn-success" onclick="commitShadowAndFinishMaintenance()">✅ Realisasikan ke Website</button>
+        <button type="button" id="maint-finish-discard-btn" class="btn btn-danger-outline" onclick="discardShadowAndFinishMaintenance()">↩️ Tidak Usah (Pakai Data Lama)</button>
+        <button type="button" id="maint-finish-commit-btn" class="btn btn-success" onclick="commitShadowAndFinishMaintenance()">✅ Realisasikan ke Website</button>
+        <button type="button" id="maint-finish-clean-btn" class="btn btn-success" style="display:none;" onclick="finishMaintenanceWithoutChanges()">⏹️ Akhiri Maintenance &amp; Aktifkan Server</button>
       </div>
     </div>
   </div>
 
   <!-- ========================================================================
-       MODAL 9: WAKTU MAINTENANCE BERAKHIR (PERPANJANG ATAU SELESAIKAN)
+       MODAL 9: WAKTU MAINTENANCE BERAKHIR (PERPANJANG ATAU AKHIRI)
        ======================================================================== -->
   <div id="maintenance-overdue-modal" class="modal-backdrop">
     <div class="modal-box">
@@ -1610,7 +1628,7 @@
       </div>
       <div class="modal-body">
         <p style="font-size:0.9rem;color:var(--navy-950);margin-bottom:12px;">
-          Waktu perkiraan selesai maintenance (<strong id="maint-overdue-end-label">-</strong>) telah tiba. Apakah Anda ingin menambahkan waktu maintenance atau sudah selesai dan siap dipush ke website?
+          Waktu perkiraan selesai maintenance (<strong id="maint-overdue-end-label">-</strong>) telah tiba/terlewati. Anda bisa menambah waktu maintenance atau klik <strong>Akhiri Maintenance</strong> jika sudah selesai.
         </p>
         <div style="background:var(--slate-50);border:1px solid var(--border-color);border-radius:10px;padding:12px;">
           <div style="font-size:0.82rem;font-weight:700;color:var(--navy-900);margin-bottom:8px;">Perpanjang Waktu Maintenance:</div>
@@ -1631,7 +1649,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline" onclick="closeModal('maintenance-overdue-modal')">Nanti Saja</button>
-        <button type="button" class="btn btn-success" onclick="openFinishMaintenanceModal()">✅ Sudah Selesai (Realisasikan / Tutup)</button>
+        <button type="button" class="btn btn-success" onclick="openFinishMaintenanceModal()">⏹️ Akhiri Maintenance Sekarang</button>
       </div>
     </div>
   </div>
@@ -1642,19 +1660,19 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=32"></script>
-  <script src="js/signature-data.js?v=32"></script>
-  <script src="js/firebase-auth.js?v=32"></script>
-  <script src="js/maintenance.js?v=32"></script>
-  <script src="js/coach-monitor.js?v=32"></script>
-  <script src="js/app.js?v=32"></script>
-  <script src="js/students.js?v=32"></script>
-  <script src="js/payments.js?v=32"></script>
-  <script src="js/attendance.js?v=32"></script>
-  <script src="js/reports.js?v=32"></script>
-  <script src="js/receipt-card.js?v=32"></script>
-  <script src="js/whatsapp.js?v=32"></script>
-  <script src="js/settings.js?v=32"></script>
+  <script src="js/logo-data.js?v=35"></script>
+  <script src="js/signature-data.js?v=35"></script>
+  <script src="js/firebase-auth.js?v=35"></script>
+  <script src="js/maintenance.js?v=35"></script>
+  <script src="js/coach-monitor.js?v=35"></script>
+  <script src="js/app.js?v=35"></script>
+  <script src="js/students.js?v=35"></script>
+  <script src="js/payments.js?v=35"></script>
+  <script src="js/attendance.js?v=35"></script>
+  <script src="js/reports.js?v=35"></script>
+  <script src="js/receipt-card.js?v=35"></script>
+  <script src="js/whatsapp.js?v=35"></script>
+  <script src="js/settings.js?v=35"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

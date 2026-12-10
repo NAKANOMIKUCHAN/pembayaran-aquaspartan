@@ -24,6 +24,8 @@ let maintenanceTickerId = null;
 let lastNotifiedMaintenanceSessionId = 0;
 let lastNotifiedMaintenanceEnded = false;
 let lastPromptedOverdueEndsAt = 0;
+let lastRenderedOverdueState = null;
+let isFinalizingMaintenance = false;
 let lastShadowWriteSeq = 0;
 const seenPendingRequestIds = new Set();
 const seenResolvedRequestStatuses = new Map();
@@ -147,6 +149,20 @@ function isMaintenanceEnabled() {
   return Boolean(latestMaintenancePublic && latestMaintenancePublic.enabled === true);
 }
 
+function isMaintenanceOverdue(m = latestMaintenancePublic) {
+  if (!isMaintenanceEnabled()) return false;
+  const endsAt = Number((m && m.endsAt) || 0);
+  return Boolean(endsAt && Date.now() >= endsAt);
+}
+
+function hasValidMaintenanceSession() {
+  return Boolean(
+    latestMaintenanceSession &&
+    latestMaintenanceSession.enabled === true &&
+    latestMaintenanceSession.maintainerUid
+  );
+}
+
 function isCurrentUserMaintainer() {
   if (!isMaintenanceEnabled()) return false;
   const session = typeof getActiveSession === "function" ? getActiveSession() : null;
@@ -156,6 +172,14 @@ function isCurrentUserMaintainer() {
     latestMaintenanceSession.enabled === true &&
     latestMaintenanceSession.maintainerUid === session.uid
   );
+}
+
+function canCurrentAdminFinishMaintenance() {
+  if (!isMaintenanceEnabled()) return false;
+  if (isCurrentUserMaintainer()) return true;
+  const session = typeof getActiveSession === "function" ? getActiveSession() : null;
+  if (!session || session.roleType !== "admin") return false;
+  return isMaintenanceOverdue() || !hasValidMaintenanceSession();
 }
 
 function isMaintainerShadowActive() {
@@ -276,6 +300,8 @@ function resetMaintenanceListenersState() {
   otherAdminWorkingBaseline = null;
   lastShadowWriteSeq = 0;
   lastPromptedOverdueEndsAt = 0;
+  lastRenderedOverdueState = null;
+  isFinalizingMaintenance = false;
   seenPendingRequestIds.clear();
   seenResolvedRequestStatuses.clear();
   if (maintenanceTickerId) {
@@ -355,17 +381,27 @@ function ensureMaintenanceTicker() {
       clearInterval(maintenanceTickerId);
       maintenanceTickerId = null;
     }
+    lastRenderedOverdueState = null;
     return;
   }
 
   if (maintenanceTickerId) return;
+  lastRenderedOverdueState = isMaintenanceOverdue();
   maintenanceTickerId = setInterval(() => {
     if (!isMaintenanceEnabled()) {
       clearInterval(maintenanceTickerId);
       maintenanceTickerId = null;
+      lastRenderedOverdueState = null;
       return;
     }
-    updateMaintenanceCountdowns();
+    const nowOverdue = isMaintenanceOverdue();
+    if (lastRenderedOverdueState !== null && lastRenderedOverdueState !== nowOverdue) {
+      renderMaintenanceOverlayUI();
+      renderMaintenanceAdminUI();
+    } else {
+      updateMaintenanceCountdowns();
+    }
+    lastRenderedOverdueState = nowOverdue;
     checkMaintenanceOverduePrompt();
   }, 1000);
 }
@@ -379,7 +415,7 @@ function updateMaintenanceCountdowns() {
 }
 
 function checkMaintenanceOverduePrompt() {
-  if (!isCurrentUserMaintainer()) return;
+  if (!canCurrentAdminFinishMaintenance()) return;
   const endsAt = Number(latestMaintenancePublic.endsAt || 0);
   if (!endsAt || Date.now() < endsAt) return;
   if (lastPromptedOverdueEndsAt === endsAt) return;
@@ -391,7 +427,7 @@ function checkMaintenanceOverduePrompt() {
     endEl.textContent = latestMaintenancePublic.formattedEndTime || formatIndonesianClockWithPeriod(endsAt);
   }
   if (typeof showToast === "function") {
-    showToast("⏰ Perkiraan waktu maintenance sudah berakhir! Pilih perpanjang waktu atau selesaikan.", "error");
+    showToast("⏰ Perkiraan waktu maintenance sudah berakhir! Pilih perpanjang waktu atau klik Akhiri Maintenance.", "error");
   }
   if (modal && typeof openModal === "function") {
     openModal("maintenance-overdue-modal");
@@ -789,10 +825,17 @@ async function rejectMaintenanceRequest(reqId) {
   }
 }
 
+function setMaintenanceFinishButtonsDisabled(disabled) {
+  ["maint-finish-discard-btn", "maint-finish-commit-btn", "maint-finish-clean-btn"].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) btn.disabled = Boolean(disabled);
+  });
+}
+
 function openFinishMaintenanceModal() {
-  if (!isCurrentUserMaintainer()) {
+  if (!canCurrentAdminFinishMaintenance()) {
     if (typeof showToast === "function") {
-      showToast("Hanya Admin yang memulai maintenance yang dapat menyelesaikannya.", "error");
+      showToast("Hanya Admin yang memulai maintenance yang dapat mengakhirinya sebelum waktu perkiraan berakhir. Jika waktu perkiraan sudah lewat, Admin mana pun dapat mengakhirinya.", "error");
     }
     return false;
   }
@@ -800,42 +843,88 @@ function openFinishMaintenanceModal() {
   if (typeof closeModal === "function") closeModal("maintenance-overdue-modal");
 
   const sess = latestMaintenanceSession || {};
+  const hasSession = hasValidMaintenanceSession();
+  const isMaintainer = isCurrentUserMaintainer();
+  const isOverdue = isMaintenanceOverdue();
   const backup = sess.backupSnapshot || productionBaselineSnapshot || DEFAULT_STATE;
-  const shadow = sess.shadowState || cloneAppStateSnapshot(appState);
-  const { summaryItems } = computeStateDiffOps(backup, shadow);
+  const shadow = sess.shadowState || (isMaintainer ? cloneAppStateSnapshot(appState) : backup);
+  const { summaryItems } = hasSession ? computeStateDiffOps(backup, shadow) : { summaryItems: [] };
 
   const reqs = Object.values(sess.pendingRequests || {});
   const pendingCount = reqs.filter(r => r && r.status === "pending").length;
   const approvedCount = reqs.filter(r => r && r.status === "approved").length;
+  const hasShadowOrApprovedChanges = hasSession && (summaryItems.length > 0 || approvedCount > 0);
+
+  const endLabel = latestMaintenancePublic.formattedEndTime ||
+    (latestMaintenancePublic.endsAt ? formatIndonesianClockWithPeriod(latestMaintenancePublic.endsAt) : "-");
 
   const summaryEl = document.getElementById("maint-finish-summary");
   if (summaryEl) {
     const esc = typeof escapeHtml === "function" ? escapeHtml : (v) => String(v == null ? "" : v);
-    const changesHtml = summaryItems.length > 0
-      ? `<ul style="margin:6px 0 0 18px;font-size:0.8rem;color:var(--navy-900);">${summaryItems.slice(0, 8).map(item => `<li>${esc(item)}</li>`).join("")}${summaryItems.length > 8 ? `<li>...dan ${summaryItems.length - 8} perubahan lainnya</li>` : ""}</ul>`
-      : `<div style="font-size:0.8rem;color:var(--slate-600);margin-top:4px;">Tidak ada perubahan data bayangan.</div>`;
+    const timingHtml = isOverdue
+      ? `<div style="color:#991b1b;font-weight:700;margin-bottom:6px;">⏰ Di luar waktu perkiraan: target (${esc(endLabel)}) sudah terlewati.</div>`
+      : `<div style="color:#0369a1;font-weight:700;margin-bottom:6px;">⏱️ Lebih awal dari waktu perkiraan (target sebelumnya: ${esc(endLabel)}).</div>`;
+    const takeoverHtml = !isMaintainer
+      ? `<div style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:0.78rem;">⚠️ Maintenance ini diaktifkan oleh <strong>${esc(latestMaintenancePublic.maintainerName || "Admin lain")}</strong>. Karena waktu perkiraan sudah lewat atau sesi tidak aktif, Anda dapat mengakhirinya sekarang.</div>`
+      : "";
+    const changesHtml = !hasSession
+      ? `<div style="font-size:0.8rem;color:var(--slate-600);margin-top:4px;">Sesi bayangan tidak ditemukan. Mengakhiri maintenance akan langsung membuka kembali akses server &amp; Pelatih dengan data produksi yang tersimpan.</div>`
+      : (summaryItems.length > 0
+        ? `<ul style="margin:6px 0 0 18px;font-size:0.8rem;color:var(--navy-900);">${summaryItems.slice(0, 8).map(item => `<li>${esc(item)}</li>`).join("")}${summaryItems.length > 8 ? `<li>...dan ${summaryItems.length - 8} perubahan lainnya</li>` : ""}</ul>`
+        : `<div style="font-size:0.8rem;color:var(--slate-600);margin-top:4px;">Tidak ada perubahan data bayangan. Data website tetap aman seperti sebelum maintenance.</div>`);
+
     summaryEl.innerHTML = `
+      ${timingHtml}
+      ${takeoverHtml}
       <div><strong>Ringkasan Mode Bayangan:</strong> ${summaryItems.length} perubahan terdeteksi • <strong>${approvedCount}</strong> request Admin disetujui</div>
       ${pendingCount > 0 ? `<div style="color:#b45309;font-weight:700;margin-top:4px;">⚠️ Masih ada ${pendingCount} request Admin lain berstatus menunggu (pending).</div>` : ""}
       ${changesHtml}
     `;
   }
 
+  const questionEl = document.getElementById("maint-finish-question");
+  const helpEl = document.getElementById("maint-finish-help");
+  const discardBtn = document.getElementById("maint-finish-discard-btn");
+  const commitBtn = document.getElementById("maint-finish-commit-btn");
+  const cleanBtn = document.getElementById("maint-finish-clean-btn");
+
+  if (questionEl) {
+    questionEl.textContent = hasShadowOrApprovedChanges
+      ? "Apakah perubahan Mode Bayangan selama maintenance ini mau direalisasikan ke website produksi, atau tidak usah?"
+      : "Maintenance siap diakhiri. Buka kembali akses server & login Pelatih sekarang?";
+  }
+  if (helpEl) helpEl.style.display = hasShadowOrApprovedChanges ? "block" : "none";
+  if (discardBtn) discardBtn.style.display = hasShadowOrApprovedChanges ? "inline-flex" : "none";
+  if (commitBtn) commitBtn.style.display = hasShadowOrApprovedChanges ? "inline-flex" : "none";
+  if (cleanBtn) cleanBtn.style.display = hasShadowOrApprovedChanges ? "none" : "inline-flex";
+  setMaintenanceFinishButtonsDisabled(false);
+
   if (typeof openModal === "function") openModal("maintenance-finish-modal");
   return true;
 }
 
+async function finishMaintenanceWithoutChanges() {
+  if (!canCurrentAdminFinishMaintenance()) return false;
+  return finalizeMaintenanceWithSnapshot(null, "Maintenance berhasil diakhiri! Server & akses Pelatih kembali aktif normal.");
+}
+
 async function commitShadowAndFinishMaintenance() {
-  if (!isCurrentUserMaintainer()) return false;
+  if (!canCurrentAdminFinishMaintenance()) return false;
   const sess = latestMaintenanceSession || {};
-  const finalSnapshot = cloneAppStateSnapshot(sess.shadowState || appState);
-  return finalizeMaintenanceWithSnapshot(finalSnapshot, "Perubahan bayangan berhasil direalisasikan ke website!");
+  const fallbackSnapshot = isCurrentUserMaintainer() ? cloneAppStateSnapshot(appState) : null;
+  const finalSnapshot = sess.shadowState ? cloneAppStateSnapshot(sess.shadowState) : fallbackSnapshot;
+  return finalizeMaintenanceWithSnapshot(finalSnapshot, "Maintenance diakhiri & perubahan bayangan berhasil direalisasikan ke website!");
 }
 
 async function discardShadowAndFinishMaintenance() {
-  if (!isCurrentUserMaintainer()) return false;
+  if (!canCurrentAdminFinishMaintenance()) return false;
   const sess = latestMaintenanceSession || {};
-  let restored = cloneAppStateSnapshot(sess.backupSnapshot || productionBaselineSnapshot || DEFAULT_STATE);
+  const baseSource = sess.backupSnapshot || productionBaselineSnapshot || null;
+  if (!baseSource) {
+    return finalizeMaintenanceWithSnapshot(null, "Maintenance berhasil diakhiri! Server kembali aktif normal.");
+  }
+
+  let restored = cloneAppStateSnapshot(baseSource);
 
   // Preserve any explicitly approved requests from other Admins on top of backup
   const approvedReqs = Object.values(sess.pendingRequests || {})
@@ -848,19 +937,22 @@ async function discardShadowAndFinishMaintenance() {
   return finalizeMaintenanceWithSnapshot(
     restored,
     approvedReqs.length > 0
-      ? "Perubahan bayangan dibatalkan (data lama tetap aman + request yang disetujui tetap disimpan)."
-      : "Perubahan bayangan dibatalkan! Website tetap memakai data lama sebelum maintenance."
+      ? "Maintenance diakhiri! Perubahan bayangan dibatalkan (data lama + request yang disetujui tetap aman)."
+      : "Maintenance diakhiri! Website tetap memakai data lama sebelum maintenance."
   );
 }
 
 async function finalizeMaintenanceWithSnapshot(targetSnapshot, successMessage) {
+  if (isFinalizingMaintenance) return false;
+  isFinalizingMaintenance = true;
+  setMaintenanceFinishButtonsDisabled(true);
   try {
     const db = await ensureFirebaseReady();
     if (!isFirebaseConnected) {
       throw new Error("Koneksi server sedang offline.");
     }
 
-    if (typeof pushProductionStateSnapshot === "function") {
+    if (targetSnapshot && typeof pushProductionStateSnapshot === "function") {
       await pushProductionStateSnapshot(targetSnapshot);
     }
 
@@ -874,7 +966,12 @@ async function finalizeMaintenanceWithSnapshot(targetSnapshot, successMessage) {
     });
     await db.ref(MAINTENANCE_SESSION_PATH).remove();
 
+    if (!targetSnapshot && typeof reloadAdminProductionFromServer === "function") {
+      reloadAdminProductionFromServer();
+    }
+
     lastPromptedOverdueEndsAt = 0;
+    lastRenderedOverdueState = null;
     otherAdminWorkingBaseline = null;
     seenPendingRequestIds.clear();
 
@@ -883,9 +980,12 @@ async function finalizeMaintenanceWithSnapshot(targetSnapshot, successMessage) {
     return true;
   } catch (err) {
     if (typeof showToast === "function") {
-      showToast("Gagal menyelesaikan maintenance: " + err.message, "error");
+      showToast("Gagal mengakhiri maintenance: " + err.message, "error");
     }
     return false;
+  } finally {
+    isFinalizingMaintenance = false;
+    setMaintenanceFinishButtonsDisabled(false);
   }
 }
 
@@ -894,27 +994,15 @@ async function forceCancelMaintenanceEmergency() {
   if (!confirm("Matikan paksa Mode Maintenance dan kembalikan server ke data produksi sebelum maintenance?")) {
     return false;
   }
-  try {
-    const db = await ensureFirebaseReady();
-    const sess = latestMaintenanceSession || {};
-    if (sess.backupSnapshot && typeof pushProductionStateSnapshot === "function") {
-      await pushProductionStateSnapshot(cloneAppStateSnapshot(sess.backupSnapshot));
-    }
-    await db.ref(MAINTENANCE_PUBLIC_PATH).set({
-      enabled: false,
-      startedAt: 0,
-      endsAt: 0,
-      formattedEndTime: "",
-      customNote: "",
-      maintainerName: ""
-    });
-    await db.ref(MAINTENANCE_SESSION_PATH).remove();
-    if (typeof showToast === "function") showToast("Mode Maintenance dimatikan dan data backup dipulihkan.", "info");
-    return true;
-  } catch (err) {
-    if (typeof showToast === "function") showToast("Gagal mematikan paksa: " + err.message, "error");
-    return false;
-  }
+  const sess = latestMaintenanceSession || {};
+  const backup = sess.backupSnapshot ? cloneAppStateSnapshot(sess.backupSnapshot) : null;
+  if (typeof closeModal === "function") closeModal("maintenance-overdue-modal");
+  return finalizeMaintenanceWithSnapshot(
+    backup,
+    backup
+      ? "Mode Maintenance dimatikan dan data backup dipulihkan."
+      : "Mode Maintenance dimatikan dan server kembali aktif."
+  );
 }
 
 function renderMaintenanceOverlayUI() {
@@ -966,42 +1054,72 @@ function renderMaintenanceOverlayUI() {
   const adminBanner = document.getElementById("admin-maintenance-banner");
   const adminBannerText = document.getElementById("admin-maint-banner-text");
   const adminBannerActions = document.getElementById("admin-maint-banner-actions");
+  const overdue = isMaintenanceOverdue();
+  const canFinish = canCurrentAdminFinishMaintenance();
+  lastRenderedOverdueState = enabled ? overdue : null;
+
   if (adminBanner) {
     adminBanner.style.display = (enabled && isAdminLoggedIn) ? "flex" : "none";
+    adminBanner.classList.toggle("is-overdue", enabled && isAdminLoggedIn && overdue);
   }
   if (enabled && isAdminLoggedIn && adminBannerText) {
     const isMaintainer = isCurrentUserMaintainer();
     const pendingCount = Object.values((latestMaintenanceSession && latestMaintenanceSession.pendingRequests) || {})
       .filter(r => r && r.status === "pending").length;
     const adminMsg = buildMaintenanceAdminNoticeMessage(latestMaintenancePublic);
+    const endLabel = latestMaintenancePublic.formattedEndTime || "-";
+
     if (isMaintainer) {
-      adminBannerText.textContent = `🚧 ${adminMsg} (Mode Bayangan Anda Aktif) • Perkiraan sampai ${latestMaintenancePublic.formattedEndTime || "-"}${pendingCount > 0 ? ` • 🔔 ${pendingCount} Request Menunggu` : ""}`;
+      if (overdue) {
+        adminBannerText.textContent = `⏰ Maintenance melewati perkiraan (${endLabel})${pendingCount > 0 ? ` • 🔔 ${pendingCount} Request Menunggu` : ""} — Klik "Akhiri Maintenance" jika sudah selesai.`;
+      } else {
+        adminBannerText.textContent = `🚧 ${adminMsg} (Mode Bayangan Anda Aktif) • Perkiraan sampai ${endLabel}${pendingCount > 0 ? ` • 🔔 ${pendingCount} Request Menunggu` : ""}`;
+      }
+    } else if (canFinish) {
+      adminBannerText.textContent = `⏰ ${adminMsg} sudah melewati waktu perkiraan (${endLabel}). Klik "Akhiri Maintenance" jika perbaikan sudah selesai.`;
     } else {
-      adminBannerText.textContent = `🚧 ${adminMsg} (perkiraan sampai ${latestMaintenancePublic.formattedEndTime || "-"}). Perubahan yang Anda input akan dikirim sebagai Request Persetujuan.`;
+      adminBannerText.textContent = `🚧 ${adminMsg} (perkiraan sampai ${endLabel}). Perubahan yang Anda input akan dikirim sebagai Request Persetujuan.`;
     }
     if (adminBannerActions) {
-      adminBannerActions.style.display = isMaintainer ? "flex" : "none";
+      adminBannerActions.style.display = canFinish ? "flex" : "none";
     }
   }
 
   updateMaintenanceCountdowns();
+  if (typeof updateCloudStatusPill === "function") {
+    updateCloudStatusPill();
+  }
 }
 
 function renderMaintenanceAdminUI() {
   const setupForm = document.getElementById("maint-setup-form");
   const activePanel = document.getElementById("maint-active-panel");
   const statusBadge = document.getElementById("maint-settings-status-badge");
+  const activeMetaBox = document.getElementById("maint-active-meta-box");
   const activeTitle = document.getElementById("maint-active-meta");
+  const timingStatusBox = document.getElementById("maint-timing-status-box");
   const reqListEl = document.getElementById("maint-requests-list");
   const maintainerOnlyBtns = document.getElementById("maint-maintainer-controls");
   const otherAdminNotice = document.getElementById("maint-other-admin-notice");
+  const otherAdminEndWrap = document.getElementById("maint-other-admin-end-wrap");
 
   const enabled = isMaintenanceEnabled();
   const isMaintainer = isCurrentUserMaintainer();
+  const overdue = isMaintenanceOverdue();
+  const hasSession = hasValidMaintenanceSession();
+  lastRenderedOverdueState = enabled ? overdue : null;
 
   if (statusBadge) {
-    statusBadge.textContent = enabled ? "🚧 Sedang Maintenance" : "🟢 Server Normal";
-    statusBadge.className = enabled ? "badge badge-unpaid" : "badge badge-paid";
+    if (!enabled) {
+      statusBadge.textContent = "🟢 Server Normal";
+      statusBadge.className = "badge badge-paid";
+    } else if (overdue) {
+      statusBadge.textContent = "⏰ Lewat Waktu Perkiraan";
+      statusBadge.className = "badge badge-unpaid";
+    } else {
+      statusBadge.textContent = "🚧 Sedang Maintenance";
+      statusBadge.className = "badge badge-unpaid";
+    }
   }
   if (setupForm) setupForm.style.display = enabled ? "none" : "flex";
   if (activePanel) activePanel.style.display = enabled ? "block" : "none";
@@ -1011,11 +1129,28 @@ function renderMaintenanceAdminUI() {
     return;
   }
 
+  if (activeMetaBox) {
+    if (overdue) {
+      activeMetaBox.style.background = "#fef2f2";
+      activeMetaBox.style.borderColor = "#fecaca";
+      activeMetaBox.style.color = "#991b1b";
+    } else {
+      activeMetaBox.style.background = "#fffbeb";
+      activeMetaBox.style.borderColor = "#fde68a";
+      activeMetaBox.style.color = "#92400e";
+    }
+  }
   if (activeTitle) {
     activeTitle.textContent = `Maintainer: ${latestMaintenancePublic.maintainerName || "-"} • Perkiraan sampai ${latestMaintenancePublic.formattedEndTime || "-"}`;
   }
+  if (timingStatusBox) {
+    timingStatusBox.innerHTML = overdue
+      ? `⏰ Waktu perkiraan sudah terlewati. Maintenance belum berhenti otomatis — klik <strong>⏹️ Akhiri Maintenance</strong> kapan saja saat perbaikan sudah selesai (di luar waktu perkiraan).`
+      : `⏱️ Anda bisa memperpanjang waktu atau langsung klik <strong>⏹️ Akhiri Maintenance</strong> kapan saja jika selesai lebih cepat dari waktu perkiraan.`;
+  }
   if (maintainerOnlyBtns) maintainerOnlyBtns.style.display = isMaintainer ? "block" : "none";
   if (otherAdminNotice) otherAdminNotice.style.display = isMaintainer ? "none" : "block";
+  if (otherAdminEndWrap) otherAdminEndWrap.style.display = (!isMaintainer && (overdue || !hasSession)) ? "block" : "none";
 
   if (reqListEl) {
     const esc = typeof escapeHtml === "function" ? escapeHtml : (v) => String(v == null ? "" : v);
@@ -1063,4 +1198,7 @@ function renderMaintenanceAdminUI() {
   }
 
   updateMaintenanceCountdowns();
+  if (typeof updateCloudStatusPill === "function") {
+    updateCloudStatusPill();
+  }
 }

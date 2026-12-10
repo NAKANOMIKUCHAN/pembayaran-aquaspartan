@@ -533,6 +533,21 @@ body {
   border-color: var(--red-500);
 }
 
+.btn-danger {
+  background: linear-gradient(135deg, var(--red-600) 0%, var(--red-500) 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.22);
+}
+.btn-danger:hover {
+  background: #b91c1c;
+}
+.btn-danger:disabled,
+.btn-outline:disabled,
+.btn-success:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .btn-icon-only {
   padding: 8px;
   width: 34px;
@@ -2382,4 +2397,16 @@ body.maintenance-coach-locked #coach-checkin-screen {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.admin-maintenance-banner.is-overdue {
+  background: linear-gradient(90deg, #fef2f2, #fee2e2);
+  border-bottom-color: #ef4444;
+  color: #7f1d1d;
+}
+
+.admin-maintenance-banner.is-overdue .admin-maint-countdown {
+  border-color: #fca5a5;
+  color: #991b1b;
+  font-weight: 800;
 }
