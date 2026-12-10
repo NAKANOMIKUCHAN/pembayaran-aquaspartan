@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aqua-spartan-cache-v36';
+const CACHE_NAME = 'aqua-spartan-cache-v37';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -15,6 +15,7 @@ const ASSETS_TO_CACHE = [
   './js/students.js',
   './js/payments.js',
   './js/attendance.js',
+  './js/excel-export.js',
   './js/reports.js',
   './js/receipt-card.js',
   './js/whatsapp.js',

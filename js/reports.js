@@ -322,95 +322,264 @@ function renderMonthlyTransactionsTable() {
   }).join('');
 }
 
-// CSV EXPORT FUNCTIONS (with formula-injection sanitization)
-function exportStudentsCSV() {
-  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
-  const csvCell = typeof sanitizeCsvCell === 'function' ? sanitizeCsvCell : (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-  let csv = "ID Murid,Nama Lengkap,Jenis Kelamin,Usia,Nama Orang Tua,No Telepon,Paket,Jadwal,Tarif SPP,Status,Catatan\n";
-  appState.students.forEach(s => {
+// =========================================================================
+// EXCEL (.XLSX) EXPORT ENGINE FOR REPORTS CENTER
+// =========================================================================
+function getReportExportDateTag() {
+  if (typeof getLocalDateStr === 'function') return getLocalDateStr();
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getExportClubName() {
+  return (appState.settings && appState.settings.clubName) || 'Aqua Spartan Swimming Club';
+}
+
+function buildMonthlyBillingSheetSpec() {
+  const activeStudents = appState.students.filter(s => s.status === 'Aktif');
+  const monthPayments = appState.payments.filter(p => p.month === appState.activeMonth);
+  const periodLabel = typeof formatMonthLabel === 'function' ? formatMonthLabel(appState.activeMonth) : appState.activeMonth;
+
+  let paidCount = 0;
+  const rows = activeStudents.map(s => {
+    const pay = monthPayments.find(p => p.studentId === s.id);
+    const isPaid = !!pay;
+    if (isPaid) paidCount++;
+    const stuName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
+    const stuParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '';
+    return [
+      String(s.id || ''),
+      stuName,
+      stuParent || '-',
+      String(s.phone || '-'),
+      String(s.pkg || '-'),
+      Number(s.fee) || 0,
+      isPaid ? 'LUNAS' : 'BELUM BAYAR',
+      pay ? String(pay.id || '-') : '-',
+      pay ? String(pay.date || '-') : '-',
+      pay ? (Number(pay.amount) || 0) : 0,
+      pay ? String(pay.method || '-') : '-'
+    ];
+  });
+
+  const unpaidCount = Math.max(0, activeStudents.length - paidCount);
+  return {
+    name: `Rekap SPP ${appState.activeMonth}`,
+    title: `REKAP PEMBAYARAN SPP — ${getExportClubName().toUpperCase()}`,
+    subtitle: `Periode: ${periodLabel} • Total Murid Aktif: ${activeStudents.length} (Lunas: ${paidCount}, Belum Bayar: ${unpaidCount}) • Diekspor: ${new Date().toLocaleString('id-ID')}`,
+    totalLabelCol: 1,
+    columns: [
+      { header: 'ID Murid', type: 'text', align: 'center', width: 12 },
+      { header: 'Nama Lengkap', type: 'text', width: 24 },
+      { header: 'Orang Tua / Wali', type: 'text', width: 22 },
+      { header: 'No. WhatsApp', type: 'text', width: 16 },
+      { header: 'Paket', type: 'text', width: 18 },
+      { header: 'Tarif SPP', type: 'currency', sumTotal: true, width: 16 },
+      { header: 'Status Pembayaran', type: 'status', width: 18 },
+      { header: 'No. Kuitansi', type: 'text', align: 'center', width: 18 },
+      { header: 'Tanggal Bayar', type: 'text', align: 'center', width: 15 },
+      { header: 'Nominal Terbayar', type: 'currency', sumTotal: true, width: 18 },
+      { header: 'Metode Bayar', type: 'text', align: 'center', width: 16 }
+    ],
+    rows
+  };
+}
+
+function buildPaymentsSheetSpec() {
+  const sorted = [...appState.payments].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const rows = sorted.map((p, idx) => {
+    const stu = appState.students.find(s => s.id === p.studentId);
+    const stuName = stu
+      ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(stu.name) : stu.name)
+      : p.studentId;
+    return [
+      idx + 1,
+      String(p.id || ''),
+      String(p.studentId || ''),
+      stuName,
+      String(p.month || ''),
+      String(p.date || ''),
+      Number(p.amount) || 0,
+      String(p.method || ''),
+      String(p.note || '')
+    ];
+  });
+
+  return {
+    name: 'Riwayat Pembayaran',
+    title: `RIWAYAT TRANSAKSI PEMBAYARAN SPP — ${getExportClubName().toUpperCase()}`,
+    subtitle: `Total Transaksi: ${rows.length} • Diekspor: ${new Date().toLocaleString('id-ID')}`,
+    totalLabelCol: 3,
+    columns: [
+      { header: 'No', type: 'int', width: 7 },
+      { header: 'No. Kuitansi', type: 'text', align: 'center', width: 18 },
+      { header: 'ID Murid', type: 'text', align: 'center', width: 12 },
+      { header: 'Nama Murid', type: 'text', width: 24 },
+      { header: 'Bulan Tagihan', type: 'text', align: 'center', width: 15 },
+      { header: 'Tanggal Bayar', type: 'text', align: 'center', width: 15 },
+      { header: 'Nominal', type: 'currency', sumTotal: true, width: 17 },
+      { header: 'Metode', type: 'text', align: 'center', width: 16 },
+      { header: 'Catatan', type: 'text', width: 28 }
+    ],
+    rows
+  };
+}
+
+function buildStudentsSheetSpec() {
+  const rows = appState.students.map(s => {
     const stuName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
     const stuParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '';
     const stuSchedule = s.schedule ? (typeof formatIndonesianSchedule === 'function' ? formatIndonesianSchedule(s.schedule) : s.schedule) : '';
-    csv += [
-      csvCell(s.id),
-      csvCell(stuName),
-      csvCell(s.gender || ''),
-      csvCell(s.age || ''),
-      csvCell(stuParent),
-      csvCell(s.phone || ''),
-      csvCell(s.pkg),
-      csvCell(stuSchedule),
+    const ageVal = (s.age !== undefined && s.age !== null && s.age !== '' && Number.isFinite(Number(s.age))) ? Number(s.age) : '';
+    return [
+      String(s.id || ''),
+      stuName,
+      String(s.gender || '-'),
+      ageVal,
+      stuParent || '-',
+      String(s.phone || '-'),
+      String(s.pkg || '-'),
+      stuSchedule || '-',
       Number(s.fee) || 0,
-      csvCell(s.status),
-      csvCell(s.notes || '')
-    ].join(',') + "\n";
+      String(s.status || 'Aktif'),
+      String(s.notes || '')
+    ];
   });
-  downloadCSV(csv, `Data_Murid_Aqua_Spartan_${new Date().toISOString().slice(0, 10)}.csv`);
-  showToast("Data Murid berhasil diexport ke CSV!", "success");
+
+  const activeCount = appState.students.filter(s => s.status === 'Aktif').length;
+  return {
+    name: 'Master Data Murid',
+    title: `MASTER DATA MURID / ATLET — ${getExportClubName().toUpperCase()}`,
+    subtitle: `Total Murid: ${rows.length} (Aktif: ${activeCount}) • Diekspor: ${new Date().toLocaleString('id-ID')}`,
+    totalLabelCol: 1,
+    columns: [
+      { header: 'ID Murid', type: 'text', align: 'center', width: 12 },
+      { header: 'Nama Lengkap', type: 'text', width: 24 },
+      { header: 'Jenis Kelamin', type: 'text', align: 'center', width: 14 },
+      { header: 'Usia', type: 'int', width: 8 },
+      { header: 'Nama Orang Tua', type: 'text', width: 22 },
+      { header: 'No. WhatsApp', type: 'text', width: 16 },
+      { header: 'Paket', type: 'text', width: 18 },
+      { header: 'Jadwal Latihan', type: 'text', width: 22 },
+      { header: 'Tarif SPP', type: 'currency', sumTotal: true, width: 16 },
+      { header: 'Status', type: 'status', width: 13 },
+      { header: 'Catatan', type: 'text', width: 28 }
+    ],
+    rows
+  };
+}
+
+function buildAttendanceSheetSpec() {
+  const sessions = [...(Array.isArray(appState.attendance) ? appState.attendance : [])]
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(a.session || '').localeCompare(String(b.session || '')));
+
+  const rows = [];
+  let hadirTotal = 0;
+  sessions.forEach(sess => {
+    const records = (sess && sess.records && typeof sess.records === 'object') ? sess.records : {};
+    Object.entries(records).forEach(([studentId, rawStatus]) => {
+      const stu = appState.students.find(s => s.id === studentId);
+      const stuName = stu
+        ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(stu.name) : stu.name)
+        : studentId;
+      const statusLabel = typeof normalizeAttendanceStatusLabel === 'function'
+        ? normalizeAttendanceStatusLabel(rawStatus)
+        : String(rawStatus || '-');
+      if (statusLabel === 'Hadir') hadirTotal++;
+      rows.push([
+        String(sess.date || ''),
+        String(sess.session || ''),
+        String(sess.coach || '-'),
+        String(studentId || ''),
+        stuName,
+        stu ? String(stu.pkg || '-') : '-',
+        statusLabel
+      ]);
+    });
+  });
+
+  return {
+    name: 'Rekap Absensi',
+    title: `REKAP ABSENSI LATIHAN — ${getExportClubName().toUpperCase()}`,
+    subtitle: `Total Sesi: ${sessions.length} • Total Catatan Kehadiran: ${rows.length} (Hadir: ${hadirTotal}) • Diekspor: ${new Date().toLocaleString('id-ID')}`,
+    columns: [
+      { header: 'Tanggal', type: 'text', align: 'center', width: 14 },
+      { header: 'Sesi Latihan', type: 'text', align: 'center', width: 16 },
+      { header: 'Pelatih', type: 'text', width: 20 },
+      { header: 'ID Murid', type: 'text', align: 'center', width: 12 },
+      { header: 'Nama Murid', type: 'text', width: 24 },
+      { header: 'Paket', type: 'text', width: 18 },
+      { header: 'Status Kehadiran', type: 'status', width: 18 }
+    ],
+    rows
+  };
+}
+
+function runExcelExport(sheets, filename, successMsg) {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
+  if (typeof downloadWorkbookXlsx !== 'function') {
+    showToast('Modul export Excel belum dimuat. Muat ulang halaman.', 'error');
+    return false;
+  }
+  downloadWorkbookXlsx(sheets, filename);
+  showToast(successMsg, 'success');
+  return true;
+}
+
+function exportAllReportsExcel() {
+  const sheets = [
+    buildMonthlyBillingSheetSpec(),
+    buildPaymentsSheetSpec(),
+    buildStudentsSheetSpec(),
+    buildAttendanceSheetSpec()
+  ];
+  return runExcelExport(
+    sheets,
+    `Laporan_Lengkap_Aqua_Spartan_${appState.activeMonth || getReportExportDateTag()}.xlsx`,
+    'Semua laporan (4 sheet) berhasil diexport ke 1 file Excel (.xlsx)!'
+  );
+}
+
+function exportStudentsExcel() {
+  return runExcelExport(
+    [buildStudentsSheetSpec()],
+    `Data_Murid_Aqua_Spartan_${getReportExportDateTag()}.xlsx`,
+    'Data Murid berhasil diexport ke Excel (.xlsx)!'
+  );
+}
+
+function exportPaymentsExcel() {
+  return runExcelExport(
+    [buildPaymentsSheetSpec()],
+    `Data_Pembayaran_Aqua_Spartan_${getReportExportDateTag()}.xlsx`,
+    'Data Pembayaran berhasil diexport ke Excel (.xlsx)!'
+  );
+}
+
+function exportMonthlyBillingExcel() {
+  return runExcelExport(
+    [buildMonthlyBillingSheetSpec()],
+    `Rekap_SPP_${appState.activeMonth || getReportExportDateTag()}_Aqua_Spartan.xlsx`,
+    'Rekap SPP Bulanan berhasil diexport ke Excel (.xlsx)!'
+  );
+}
+
+function exportAttendanceExcel() {
+  return runExcelExport(
+    [buildAttendanceSheetSpec()],
+    `Rekap_Absensi_Aqua_Spartan_${getReportExportDateTag()}.xlsx`,
+    'Rekap Absensi Latihan berhasil diexport ke Excel (.xlsx)!'
+  );
+}
+
+// Backward-compatible aliases routed to Excel (.xlsx)
+function exportStudentsCSV() {
+  return exportStudentsExcel();
 }
 
 function exportPaymentsCSV() {
-  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
-  const csvCell = typeof sanitizeCsvCell === 'function' ? sanitizeCsvCell : (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-  let csv = "No Kuitansi,ID Murid,Nama Murid,Bulan Tagihan,Tanggal Bayar,Nominal,Metode,Catatan\n";
-  appState.payments.forEach(p => {
-    const stu = appState.students.find(s => s.id === p.studentId);
-    const stuName = stu ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(stu.name) : stu.name) : p.studentId;
-    csv += [
-      csvCell(p.id),
-      csvCell(p.studentId),
-      csvCell(stuName),
-      csvCell(p.month),
-      csvCell(p.date),
-      Number(p.amount) || 0,
-      csvCell(p.method),
-      csvCell(p.note || '')
-    ].join(',') + "\n";
-  });
-  downloadCSV(csv, `Data_Pembayaran_Aqua_Spartan_${new Date().toISOString().slice(0, 10)}.csv`);
-  showToast("Data Pembayaran berhasil diexport ke CSV!", "success");
+  return exportPaymentsExcel();
 }
 
 function exportMonthlyBillingCSV() {
-  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
-  const csvCell = typeof sanitizeCsvCell === 'function' ? sanitizeCsvCell : (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-  const activeStudents = appState.students.filter(s => s.status === 'Aktif');
-  const monthPayments = appState.payments.filter(p => p.month === appState.activeMonth);
-
-  let csv = `Rekap Pembayaran SPP Bulan ${formatMonthLabel(appState.activeMonth)}\n`;
-  csv += "ID Murid,Nama Lengkap,Orang Tua,No WhatsApp,Paket,Tarif SPP,Status Pembayaran,No Kuitansi,Tanggal Bayar,Metode\n";
-
-  activeStudents.forEach(s => {
-    const pay = monthPayments.find(p => p.studentId === s.id);
-    const isPaid = !!pay;
-    const stuName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.name) : s.name;
-    const stuParent = s.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(s.parent) : s.parent) : '';
-    csv += [
-      csvCell(s.id),
-      csvCell(stuName),
-      csvCell(stuParent),
-      csvCell(s.phone || ''),
-      csvCell(s.pkg),
-      Number(s.fee) || 0,
-      csvCell(isPaid ? 'LUNAS' : 'BELUM BAYAR'),
-      csvCell(pay ? pay.id : '-'),
-      csvCell(pay ? pay.date : '-'),
-      csvCell(pay ? pay.method : '-')
-    ].join(',') + "\n";
-  });
-
-  downloadCSV(csv, `Rekap_SPP_${appState.activeMonth}_Aqua_Spartan.csv`);
-  showToast("Rekap SPP Bulanan berhasil diexport!", "success");
-}
-
-function downloadCSV(csvContent, filename) {
-  const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
-  const link = document.createElement("a");
-  const url = URL.createObjectURL(blob);
-  link.setAttribute("href", url);
-  link.setAttribute("download", filename);
-  link.style.visibility = 'hidden';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  return exportMonthlyBillingExcel();
 }
