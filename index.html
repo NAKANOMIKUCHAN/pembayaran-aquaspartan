@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=37" />
+  <link rel="stylesheet" href="css/app.css?v=38" />
 </head>
 <body class="auth-locked">
 
@@ -518,13 +518,8 @@
             <select id="filter-payment-year" class="select-control" onchange="renderPayments()" aria-label="Filter Tahun">
               <option value="all">Semua Tahun</option>
             </select>
-            <select id="filter-payment-method" class="select-control" onchange="renderPayments()">
+            <select id="filter-payment-method" class="select-control" onchange="renderPayments()" aria-label="Filter Metode Pembayaran">
               <option value="all">Semua Metode Bayar</option>
-              <option value="Tunai">Tunai / Cash</option>
-              <option value="Transfer Bank BCA">Transfer Bank BCA</option>
-              <option value="Transfer Bank Mandiri">Transfer Bank Mandiri</option>
-              <option value="Transfer Bank BRI">Transfer Bank BRI</option>
-              <option value="QRIS">QRIS</option>
             </select>
           </div>
         </div>
@@ -865,6 +860,19 @@
         </div>
       </div>
 
+      <!-- Payment Method Breakdown Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>💳 Rekap Pemasukan per Metode Pembayaran (<span class="active-period-label">-</span>)</h2>
+            <p>Rincian nominal masuk berdasarkan Tunai, Transfer Bank Nasional/Digital, E-Wallet, dan QRIS</p>
+          </div>
+        </div>
+        <div id="payment-method-breakdown-list" class="method-breakdown-grid">
+          <!-- Rendered via JS -->
+        </div>
+      </div>
+
       <!-- Monthly Detailed Transactions Table -->
       <div class="card">
         <div class="card-header">
@@ -925,23 +933,32 @@
             </div>
 
             <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;" />
-            <div style="font-weight:700;color:var(--navy-900);margin-bottom:-6px;">Rekening Bank Resmi untuk Pembayaran:</div>
+            <div class="payment-accounts-settings-header">
+              <div>
+                <div style="font-weight:700;color:var(--navy-900);">🏦 Rekening Bank &amp; E-Wallet Resmi untuk Pembayaran:</div>
+                <div style="font-size:0.78rem;color:var(--slate-500);margin-top:2px;">
+                  Kelola rekening bank nasional (BCA, Mandiri, BRI, BNI, BSI, CIMB Niaga, Bank Jago, SeaBank, dll) &amp; E-Wallet (GoPay, OVO, DANA, ShopeePay, LinkAja, dll). Rekening aktif tercantum otomatis di tagihan WhatsApp.
+                </div>
+              </div>
+              <button type="button" class="btn btn-sm btn-outline" onclick="addPaymentAccountRow()">
+                ➕ Tambah Rekening / E-Wallet
+              </button>
+            </div>
+
+            <div id="settings-payment-accounts-list" class="payment-accounts-list">
+              <!-- Rendered via JS -->
+            </div>
+
+            <div class="payment-account-presets-wrap">
+              <span class="payment-presets-label">Tambah Cepat:</span>
+              <div id="settings-payment-account-presets" class="payment-account-presets">
+                <!-- Rendered via JS -->
+              </div>
+            </div>
 
             <div class="form-group">
-              <label class="form-label">Rekening Bank BCA:</label>
-              <input type="text" id="set-bank-bca" class="input-control" placeholder="Contoh: 123-456-7890 a.n Aqua Spartan" />
-            </div>
-            <div class="form-group">
-              <label class="form-label">Rekening Bank Mandiri:</label>
-              <input type="text" id="set-bank-mandiri" class="input-control" placeholder="Contoh: 123-00-9876543-2 a.n Aqua Spartan" />
-            </div>
-            <div class="form-group">
-              <label class="form-label">Rekening Bank BRI:</label>
-              <input type="text" id="set-bank-bri" class="input-control" placeholder="Contoh: 0012-01-002345-50-1 a.n Aqua Spartan" />
-            </div>
-            <div class="form-group">
-              <label class="form-label">Keterangan QRIS / E-Wallet:</label>
-              <input type="text" id="set-qris-info" class="input-control" placeholder="Contoh: QRIS Tersedia di Meja Kasir" />
+              <label class="form-label" for="set-qris-info">Keterangan QRIS / Info Pembayaran Tambahan:</label>
+              <input type="text" id="set-qris-info" class="input-control" placeholder="Contoh: QRIS Tersedia di Meja Kasir (All Bank &amp; E-Wallet)" />
             </div>
 
             <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;" />
@@ -1314,14 +1331,14 @@
               <input type="number" id="input-payment-amount" class="input-control" required />
             </div>
             <div class="form-group col-span-2">
-              <label class="form-label">Metode Pembayaran</label>
-              <select id="input-payment-method" class="select-control">
+              <label class="form-label" for="input-payment-method">Metode Pembayaran</label>
+              <select id="input-payment-method" class="select-control" onchange="onPaymentMethodChange()">
                 <option value="Tunai">Tunai / Cash</option>
-                <option value="Transfer Bank BCA">Transfer Bank BCA</option>
-                <option value="Transfer Bank Mandiri">Transfer Bank Mandiri</option>
-                <option value="Transfer Bank BRI">Transfer Bank BRI</option>
-                <option value="QRIS">QRIS Kasir</option>
               </select>
+              <div id="input-payment-method-custom-wrap" style="display:none;margin-top:6px;">
+                <input type="text" id="input-payment-method-custom" class="input-control" placeholder="Tulis nama bank atau e-wallet, misal: Transfer Bank BPD DIY / E-Wallet MotionPay" />
+              </div>
+              <div id="payment-method-account-hint" class="payment-method-account-hint" style="display:none;"></div>
             </div>
             <div class="form-group col-span-2">
               <label class="form-label">Catatan Transaksi</label>
@@ -1674,21 +1691,22 @@
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=37"></script>
-  <script src="js/signature-data.js?v=37"></script>
-  <script src="js/web-filter.js?v=37"></script>
-  <script src="js/firebase-auth.js?v=37"></script>
-  <script src="js/maintenance.js?v=37"></script>
-  <script src="js/coach-monitor.js?v=37"></script>
-  <script src="js/app.js?v=37"></script>
-  <script src="js/students.js?v=37"></script>
-  <script src="js/payments.js?v=37"></script>
-  <script src="js/attendance.js?v=37"></script>
-  <script src="js/excel-export.js?v=37"></script>
-  <script src="js/reports.js?v=37"></script>
-  <script src="js/receipt-card.js?v=37"></script>
-  <script src="js/whatsapp.js?v=37"></script>
-  <script src="js/settings.js?v=37"></script>
+  <script src="js/logo-data.js?v=38"></script>
+  <script src="js/signature-data.js?v=38"></script>
+  <script src="js/web-filter.js?v=38"></script>
+  <script src="js/firebase-auth.js?v=38"></script>
+  <script src="js/maintenance.js?v=38"></script>
+  <script src="js/coach-monitor.js?v=38"></script>
+  <script src="js/payment-methods.js?v=38"></script>
+  <script src="js/app.js?v=38"></script>
+  <script src="js/students.js?v=38"></script>
+  <script src="js/payments.js?v=38"></script>
+  <script src="js/attendance.js?v=38"></script>
+  <script src="js/excel-export.js?v=38"></script>
+  <script src="js/reports.js?v=38"></script>
+  <script src="js/receipt-card.js?v=38"></script>
+  <script src="js/whatsapp.js?v=38"></script>
+  <script src="js/settings.js?v=38"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

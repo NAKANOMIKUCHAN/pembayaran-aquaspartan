@@ -26,11 +26,14 @@ function sendWhatsAppReminder(studentId) {
   const s = appState.settings;
   const monthName = formatMonthLabel(appState.activeMonth);
 
-  let bankText = "";
-  if (s.bankBCA) bankText += `• BCA: *${s.bankBCA}*\n`;
-  if (s.bankMandiri) bankText += `• Mandiri: *${s.bankMandiri}*\n`;
-  if (s.bankBRI) bankText += `• BRI: *${s.bankBRI}*\n`;
-  if (s.qrisInfo) bankText += `• ${s.qrisInfo}\n`;
+  const bankText = typeof formatOfficialPaymentChannelsText === 'function'
+    ? formatOfficialPaymentChannelsText(s)
+    : [
+        s.bankBCA ? `• BCA: *${s.bankBCA}*` : '',
+        s.bankMandiri ? `• Mandiri: *${s.bankMandiri}*` : '',
+        s.bankBRI ? `• BRI: *${s.bankBRI}*` : '',
+        s.qrisInfo ? `• ${s.qrisInfo}` : ''
+      ].filter(Boolean).join('\n');
 
   const displayStudentName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
   const displayParentName = student.parent ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.parent) : student.parent) : 'Orang Tua / Wali';
@@ -47,8 +50,9 @@ Bersama ini kami informasikan rincian tagihan iuran SPP les renang:
 📅 *Bulan Tagihan:* ${monthName}
 💰 *Nominal Tagihan:* *${formatRupiah(student.fee)}*
 
-Pembayaran dapat ditransfer melalui rekening resmi klub:
+Pembayaran dapat dilakukan melalui rekening bank / e-wallet resmi klub:
 ${bankText}
+
 Konfirmasi atau kirimkan bukti transfer ke nomor ini.
 Terima kasih atas kepercayaannya bersama ${s.clubName}. Salam olahraga & sehat selalu! 🏊‍♂️✨`;
 

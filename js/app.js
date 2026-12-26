@@ -250,6 +250,9 @@ const DEFAULT_STATE = {
 };
 
 let appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+if (typeof normalizeClubSettingsPaymentAccounts === 'function') {
+  normalizeClubSettingsPaymentAccounts(appState.settings);
+}
 
 function saveLocalOnlyState() {
   try {
@@ -304,6 +307,9 @@ function initCoachLocalCache() {
 
 function resetMemoryStateForLock() {
   appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+  if (typeof normalizeClubSettingsPaymentAccounts === 'function') {
+    normalizeClubSettingsPaymentAccounts(appState.settings);
+  }
   try {
     localStorage.removeItem(APP_STORAGE_KEY);
     localStorage.removeItem(COACH_CACHE_KEY);
@@ -333,6 +339,9 @@ function initStorage() {
       if (savedMonth) appState.activeMonth = savedMonth;
       appState.settings = Object.assign({}, DEFAULT_STATE.settings, parsed.settings || {});
       appState.settings.logo = getClubLogoSrc(appState.settings.logo);
+      if (typeof normalizeClubSettingsPaymentAccounts === 'function') {
+        normalizeClubSettingsPaymentAccounts(appState.settings);
+      }
       if (!appState.settings.poolRestoreVersion) {
         restoreOfficialPoolDefaultsToObj(appState.settings);
       } else {
@@ -350,6 +359,9 @@ function initStorage() {
         saveLocalOnlyState();
       }
     } else {
+      if (typeof normalizeClubSettingsPaymentAccounts === 'function') {
+        normalizeClubSettingsPaymentAccounts(appState.settings);
+      }
       saveLocalOnlyState();
     }
   } catch (e) {

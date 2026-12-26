@@ -7,6 +7,9 @@ function renderSettings(options = {}) {
 
   if (!options.skipSettingsInputs) {
     const s = appState.settings;
+    if (typeof normalizeClubSettingsPaymentAccounts === 'function') {
+      normalizeClubSettingsPaymentAccounts(s);
+    }
     const setEl = (id, val) => {
       const el = document.getElementById(id);
       if (el) el.value = val || '';
@@ -16,10 +19,10 @@ function renderSettings(options = {}) {
     setEl('set-club-address', s.address);
     setEl('set-club-phone', s.phone);
     setEl('set-admin-name', s.adminName);
-    setEl('set-bank-bca', s.bankBCA);
-    setEl('set-bank-mandiri', s.bankMandiri);
-    setEl('set-bank-bri', s.bankBRI);
     setEl('set-qris-info', s.qrisInfo);
+
+    renderSettingsPaymentAccountsList(s.paymentAccounts || []);
+    renderSettingsPaymentAccountPresets();
 
     setEl('set-pool-name', s.poolName || s.clubName || 'Kolam Renang Utama');
     const hasCoords = s.poolLat !== null && s.poolLat !== undefined && s.poolLat !== '' &&
@@ -91,6 +94,211 @@ function updatePackageSelectOptions() {
     sel.innerHTML = html;
     if (currVal) sel.value = currVal;
   });
+}
+
+function buildPaymentAccountRowElement(accInput = {}) {
+  const acc = typeof createPaymentAccountRecord === 'function'
+    ? createPaymentAccountRecord(accInput)
+    : Object.assign({
+        id: `acc_${Date.now()}`,
+        providerKey: 'BCA',
+        providerLabel: 'Bank BCA',
+        category: 'bank',
+        accountNumber: '',
+        accountName: '',
+        active: true
+      }, accInput);
+
+  const meta = typeof getAccountProviderMeta === 'function'
+    ? getAccountProviderMeta(acc.providerKey, acc.providerLabel)
+    : { icon: '🏦', category: acc.category || 'bank' };
+
+  const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
+  const providerSelectHtml = typeof renderAccountProviderSelectHtml === 'function'
+    ? renderAccountProviderSelectHtml(acc.providerKey)
+    : `<option value="BCA">Bank BCA</option>`;
+
+  const isEwallet = meta.category === 'ewallet';
+  const isQris = meta.category === 'qris';
+  const numPlaceholder = isEwallet
+    ? 'No. HP / ID E-Wallet (contoh: 0812-3456-7890)'
+    : (isQris ? 'Info / ID Merchant QRIS' : 'No. Rekening (contoh: 123-456-7890)');
+
+  const row = document.createElement('div');
+  row.className = 'payment-account-row';
+  row.setAttribute('data-account-id', acc.id);
+  row.innerHTML = `
+    <div class="payment-account-row-top">
+      <span class="payment-account-icon" aria-hidden="true">${esc(meta.icon)}</span>
+      <select class="select-control payment-account-provider" onchange="onSettingsAccountProviderChange(this)" aria-label="Pilih Bank atau E-Wallet">
+        ${providerSelectHtml}
+      </select>
+      <label class="payment-account-active-toggle" title="Tampilkan rekening ini pada tagihan WhatsApp">
+        <input type="checkbox" class="payment-account-active" ${acc.active !== false ? 'checked' : ''} />
+        <span>Aktif</span>
+      </label>
+      <button type="button" class="btn btn-sm btn-danger-outline" onclick="removePaymentAccountRow(this)" title="Hapus Rekening / E-Wallet">✕</button>
+    </div>
+    <div class="payment-account-custom-wrap" style="display:${acc.providerKey === '__custom__' ? 'block' : 'none'};">
+      <input type="text" class="input-control payment-account-custom-provider" value="${esc(acc.providerKey === '__custom__' ? acc.providerLabel : '')}" placeholder="Nama Bank / E-Wallet (contoh: Bank BPD DIY / MotionPay)" />
+    </div>
+    <div class="payment-account-row-fields">
+      <input type="text" class="input-control payment-account-number" value="${esc(acc.accountNumber)}" placeholder="${esc(numPlaceholder)}" />
+      <input type="text" class="input-control payment-account-holder" value="${esc(acc.accountName)}" placeholder="Atas nama / a.n. (contoh: Aqua Spartan Club)" />
+    </div>
+  `;
+  return row;
+}
+
+function updatePaymentAccountsEmptyNotice(container) {
+  if (!container) return;
+  const rows = container.querySelectorAll('.payment-account-row');
+  const emptyEl = container.querySelector('.payment-accounts-empty');
+  if (rows.length === 0 && !emptyEl) {
+    const div = document.createElement('div');
+    div.className = 'payment-accounts-empty';
+    div.textContent = 'Belum ada rekening bank atau e-wallet yang ditambahkan. Klik tombol Tambah di atas atau pilih preset di bawah.';
+    container.appendChild(div);
+  } else if (rows.length > 0 && emptyEl) {
+    emptyEl.remove();
+  }
+}
+
+function renderSettingsPaymentAccountsList(accounts) {
+  const container = document.getElementById('settings-payment-accounts-list');
+  if (!container) return;
+  container.innerHTML = '';
+
+  const list = Array.isArray(accounts) ? accounts : [];
+  list.forEach(acc => {
+    container.appendChild(buildPaymentAccountRowElement(acc));
+  });
+  updatePaymentAccountsEmptyNotice(container);
+}
+
+function renderSettingsPaymentAccountPresets() {
+  const container = document.getElementById('settings-payment-account-presets');
+  if (!container || typeof QUICK_ACCOUNT_PRESETS === 'undefined') return;
+  const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
+  container.innerHTML = QUICK_ACCOUNT_PRESETS.map(preset => {
+    return `<button type="button" class="payment-preset-btn" data-provider="${esc(preset.providerKey)}" onclick="addPaymentAccountRow(this.getAttribute('data-provider'))">${esc(preset.label)}</button>`;
+  }).join('');
+}
+
+function onSettingsAccountProviderChange(selectEl) {
+  const row = selectEl?.closest('.payment-account-row');
+  if (!row || typeof getAccountProviderMeta !== 'function') return;
+
+  const providerKey = selectEl.value;
+  const customWrap = row.querySelector('.payment-account-custom-wrap');
+  const customInput = row.querySelector('.payment-account-custom-provider');
+  const iconEl = row.querySelector('.payment-account-icon');
+  const numInput = row.querySelector('.payment-account-number');
+
+  const meta = getAccountProviderMeta(providerKey, customInput ? customInput.value : '');
+  if (iconEl) iconEl.textContent = meta.icon;
+  if (customWrap) {
+    customWrap.style.display = providerKey === '__custom__' ? 'block' : 'none';
+    if (providerKey === '__custom__' && customInput) {
+      setTimeout(() => customInput.focus(), 40);
+    }
+  }
+  if (numInput) {
+    numInput.placeholder = meta.category === 'ewallet'
+      ? 'No. HP / ID E-Wallet (contoh: 0812-3456-7890)'
+      : (meta.category === 'qris' ? 'Info / ID Merchant QRIS' : 'No. Rekening (contoh: 123-456-7890)');
+  }
+}
+
+function addPaymentAccountRow(providerKey = 'BCA') {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
+  const container = document.getElementById('settings-payment-accounts-list');
+  if (!container) return false;
+
+  const existingHolders = Array.from(container.querySelectorAll('.payment-account-holder'))
+    .map(el => el.value.trim())
+    .filter(Boolean);
+  const defaultHolder = existingHolders[0] || (document.getElementById('set-club-name')?.value || '').trim() || (appState.settings && appState.settings.clubName) || '';
+
+  const row = buildPaymentAccountRowElement({
+    id: `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    providerKey,
+    accountNumber: '',
+    accountName: defaultHolder,
+    active: true
+  });
+
+  container.appendChild(row);
+  updatePaymentAccountsEmptyNotice(container);
+
+  const targetInput = providerKey === '__custom__'
+    ? row.querySelector('.payment-account-custom-provider')
+    : row.querySelector('.payment-account-number');
+  if (targetInput) {
+    targetInput.focus();
+    targetInput.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  return true;
+}
+
+function removePaymentAccountRow(btnEl) {
+  if (typeof requireAdminRole === 'function' && !requireAdminRole()) return false;
+  const row = btnEl?.closest('.payment-account-row');
+  const container = document.getElementById('settings-payment-accounts-list');
+  if (row) row.remove();
+  updatePaymentAccountsEmptyNotice(container);
+  return true;
+}
+
+function collectPaymentAccountsFromSettingsDom() {
+  const container = document.getElementById('settings-payment-accounts-list');
+  if (!container) {
+    return { valid: true, accounts: appState.settings.paymentAccounts || [] };
+  }
+
+  const rows = Array.from(container.querySelectorAll('.payment-account-row'));
+  const collected = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const id = row.getAttribute('data-account-id') || `acc_${Date.now()}_${i}`;
+    const providerKey = row.querySelector('.payment-account-provider')?.value || 'BCA';
+    const customLabel = (row.querySelector('.payment-account-custom-provider')?.value || '').trim();
+    const accountNumber = (row.querySelector('.payment-account-number')?.value || '').trim();
+    const accountName = (row.querySelector('.payment-account-holder')?.value || '').trim();
+    const active = row.querySelector('.payment-account-active')?.checked !== false;
+
+    if (providerKey === '__custom__' && !customLabel) {
+      return {
+        valid: false,
+        error: 'Harap tulis nama Bank / E-Wallet untuk baris kustom, atau hapus baris tersebut.',
+        focusEl: row.querySelector('.payment-account-custom-provider')
+      };
+    }
+    if (!accountNumber) {
+      const label = providerKey === '__custom__' ? customLabel : providerKey;
+      return {
+        valid: false,
+        error: `Harap isi Nomor Rekening / No. HP untuk ${label}, atau klik ✕ untuk menghapus baris kosong.`,
+        focusEl: row.querySelector('.payment-account-number')
+      };
+    }
+
+    const record = typeof createPaymentAccountRecord === 'function'
+      ? createPaymentAccountRecord({
+          id,
+          providerKey,
+          providerLabel: providerKey === '__custom__' ? customLabel : undefined,
+          accountNumber,
+          accountName,
+          active
+        }, i)
+      : { id, providerKey, providerLabel: customLabel || providerKey, category: 'bank', accountNumber, accountName, active };
+
+    collected.push(record);
+  }
+
+  return { valid: true, accounts: collected };
 }
 
 function renderPackagesSettingList() {
@@ -188,13 +396,22 @@ function handleSaveSettings(event) {
     poolLng = parsed.lng;
   }
 
+  const accountsResult = collectPaymentAccountsFromSettingsDom();
+  if (!accountsResult.valid) {
+    showToast(accountsResult.error, "error");
+    if (accountsResult.focusEl) accountsResult.focusEl.focus();
+    return false;
+  }
+
   appState.settings.clubName = document.getElementById('set-club-name').value.trim() || "Aqua Spartan Swimming Club";
   appState.settings.address = document.getElementById('set-club-address').value.trim();
   appState.settings.phone = document.getElementById('set-club-phone').value.trim();
   appState.settings.adminName = document.getElementById('set-admin-name').value.trim();
-  appState.settings.bankBCA = document.getElementById('set-bank-bca').value.trim();
-  appState.settings.bankMandiri = document.getElementById('set-bank-mandiri').value.trim();
-  appState.settings.bankBRI = document.getElementById('set-bank-bri').value.trim();
+  appState.settings.paymentAccounts = accountsResult.accounts;
+  appState.settings.paymentAccountsVersion = 1;
+  if (typeof syncLegacyBankFieldsFromAccounts === 'function') {
+    syncLegacyBankFieldsFromAccounts(appState.settings);
+  }
   appState.settings.qrisInfo = document.getElementById('set-qris-info').value.trim();
 
   appState.settings.poolName = (document.getElementById('set-pool-name')?.value || '').trim() || appState.settings.clubName;
@@ -490,6 +707,9 @@ function restoreDatabaseJSON(event) {
       }
       if (confirm("Perhatian: Memulihkan backup akan menimpa seluruh data yang ada saat ini.\nLanjutkan proses restore?")) {
         appState = Object.assign({}, DEFAULT_STATE, data);
+        if (typeof normalizeClubSettingsPaymentAccounts === "function") {
+          normalizeClubSettingsPaymentAccounts(appState.settings);
+        }
         if (typeof normalizeStudentList === "function") {
           normalizeStudentList(appState.students);
         }
@@ -521,6 +741,9 @@ function resetToDefaultData() {
   }
   localStorage.removeItem(APP_STORAGE_KEY);
   appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+  if (typeof normalizeClubSettingsPaymentAccounts === "function") {
+    normalizeClubSettingsPaymentAccounts(appState.settings);
+  }
   saveState();
   renderSettings();
   renderDashboard();

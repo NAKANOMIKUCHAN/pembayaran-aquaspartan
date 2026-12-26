@@ -2410,3 +2410,206 @@ body.maintenance-coach-locked #coach-checkin-screen {
   color: #991b1b;
   font-weight: 800;
 }
+
+/* ==========================================================================
+   PAYMENT METHOD BADGES, ACCOUNT SETTINGS & METHOD BREAKDOWN
+   ========================================================================== */
+.pay-method-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--slate-300);
+  background: var(--slate-100);
+  color: var(--slate-800);
+  white-space: nowrap;
+}
+
+.pay-badge-cash {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.pay-badge-bank {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+
+.pay-badge-syariah {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+  color: #115e59;
+}
+
+.pay-badge-digital {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  color: #5b21b6;
+}
+
+.pay-badge-ewallet {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #9a3412;
+}
+
+.pay-badge-qris {
+  background: #ecfeff;
+  border-color: #a5f3fc;
+  color: #0e7490;
+}
+
+.payment-method-account-hint {
+  margin-top: 6px;
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  color: #0369a1;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.payment-accounts-settings-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.payment-accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.payment-accounts-empty {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--slate-300);
+  background: var(--slate-50);
+  color: var(--slate-500);
+  font-size: 0.8rem;
+}
+
+.payment-account-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-md);
+}
+
+.payment-account-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.payment-account-icon {
+  font-size: 1.1rem;
+  flex-shrink: 0;
+}
+
+.payment-account-provider {
+  flex: 1;
+  min-width: 0;
+}
+
+.payment-account-active-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--slate-700);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.payment-account-row-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.payment-account-presets-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.payment-presets-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--slate-600);
+}
+
+.payment-account-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.payment-preset-btn {
+  padding: 4px 10px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  border-radius: var(--radius-full);
+  border: 1px solid #bae6fd;
+  background: #f0f9ff;
+  color: #0369a1;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.payment-preset-btn:hover {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: var(--navy-900);
+}
+
+.method-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.method-breakdown-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.method-breakdown-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.method-breakdown-total {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--navy-950);
+}
+
+@media (max-width: 768px) {
+  .payment-account-row-fields {
+    grid-template-columns: 1fr;
+  }
+}

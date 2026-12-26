@@ -947,6 +947,9 @@ function applyAdminSettingsFromRemote(rawSettings) {
   const resolveLogo = (val) => (typeof getClubLogoSrc === "function" ? getClubLogoSrc(val) : (val || "assets/logo.png"));
   const mergedSettings = Object.assign({}, baseSettings, rawSettings || {});
   mergedSettings.logo = resolveLogo(rawSettings && rawSettings.logo);
+  if (typeof normalizeClubSettingsPaymentAccounts === "function") {
+    normalizeClubSettingsPaymentAccounts(mergedSettings);
+  }
 
   if (!rawSettings || !rawSettings.poolRestoreVersion) {
     if (typeof restoreOfficialPoolDefaultsToObj === "function") {

@@ -2,9 +2,25 @@
  * Aqua Spartan Swimming Club - SPP Payment & Billing Module
  */
 
+function refreshPaymentMethodFilterOptions() {
+  const filterSel = document.getElementById('filter-payment-method');
+  if (!filterSel || typeof renderPaymentMethodSelectOptions !== 'function') return;
+  const extraMethods = Array.isArray(appState.payments)
+    ? appState.payments.map(p => p && p.method).filter(Boolean)
+    : [];
+  renderPaymentMethodSelectOptions(filterSel, {
+    includeAll: true,
+    allLabel: 'Semua Metode Bayar',
+    includeGroupFilters: true,
+    extraMethods
+  });
+}
+
 function renderPayments() {
   const tbody = document.getElementById('payments-tbody');
   if (!tbody) return;
+
+  refreshPaymentMethodFilterOptions();
 
   const monthSel = document.getElementById('filter-payment-month-num');
   const yearSel = document.getElementById('filter-payment-year');
@@ -33,7 +49,9 @@ function renderPayments() {
     const [pYear, pMonthNum] = String(p.month || '').split('-');
     const matchMonth = (monthFilter === 'all') || (pMonthNum === monthFilter);
     const matchYear = (yearFilter === 'all') || (pYear === yearFilter);
-    const matchMethod = (methodFilter === 'all') || (p.method === methodFilter);
+    const matchMethod = typeof matchesPaymentMethodFilter === 'function'
+      ? matchesPaymentMethodFilter(p.method, methodFilter)
+      : ((methodFilter === 'all') || (p.method === methodFilter));
     return matchSearch && matchMonth && matchYear && matchMethod;
   });
 
@@ -66,6 +84,10 @@ function renderPayments() {
     const stuPkg = student ? student.pkg : '-';
     const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
     const escPayId = esc(p.id);
+    const methodText = p.method || 'Tunai';
+    const methodMeta = typeof getPaymentMethodMeta === 'function'
+      ? getPaymentMethodMeta(methodText)
+      : { icon: '💳', badgeClass: 'pay-badge-bank' };
 
     return `
       <tr>
@@ -80,8 +102,8 @@ function renderPayments() {
         </td>
         <td style="font-weight:800;color:var(--emerald-600);">${esc(formatRupiah(p.amount))}</td>
         <td>
-          <span style="font-size:0.8rem;font-weight:600;background:var(--slate-100);padding:3px 8px;border-radius:4px;border:1px solid var(--slate-300);">
-            ${esc(p.method || 'Tunai')}
+          <span class="pay-method-badge ${esc(methodMeta.badgeClass)}">
+            ${esc(methodMeta.icon)} ${esc(methodText)}
           </span>
         </td>
         <td style="font-size:0.8rem;color:var(--slate-600);">${esc(p.note || '-')}</td>
@@ -153,7 +175,61 @@ function openNewPaymentModal() {
   const hiddenPayMonth = document.getElementById('input-payment-month');
   if (hiddenPayMonth) hiddenPayMonth.value = `${activeYr}-${activeMo}`;
 
+  const methodSel = document.getElementById('input-payment-method');
+  if (methodSel && typeof renderPaymentMethodSelectOptions === 'function') {
+    const extraMethods = Array.isArray(appState.payments)
+      ? appState.payments.map(p => p && p.method).filter(Boolean)
+      : [];
+    renderPaymentMethodSelectOptions(methodSel, {
+      includeCustom: true,
+      extraMethods
+    });
+    methodSel.value = 'Tunai';
+  }
+  const customInput = document.getElementById('input-payment-method-custom');
+  if (customInput) customInput.value = '';
+  onPaymentMethodChange();
+
   openModal('payment-modal');
+}
+
+function onPaymentMethodChange() {
+  const methodSel = document.getElementById('input-payment-method');
+  const customWrap = document.getElementById('input-payment-method-custom-wrap');
+  const hintEl = document.getElementById('payment-method-account-hint');
+  if (!methodSel) return;
+
+  const val = methodSel.value;
+  const isCustom = val === '__custom__';
+  if (customWrap) {
+    customWrap.style.display = isCustom ? 'block' : 'none';
+    if (isCustom) {
+      const customInput = document.getElementById('input-payment-method-custom');
+      if (customInput) setTimeout(() => customInput.focus(), 40);
+    }
+  }
+
+  if (!hintEl) return;
+  if (isCustom || typeof findConfiguredAccountsForMethod !== 'function') {
+    hintEl.style.display = 'none';
+    hintEl.textContent = '';
+    return;
+  }
+
+  const { accounts, note } = findConfiguredAccountsForMethod(val, appState.settings);
+  const parts = accounts.map(acc => {
+    const holder = acc.accountName ? ` (a.n. ${acc.accountName})` : '';
+    return `${acc.providerLabel}: ${acc.accountNumber}${holder}`;
+  });
+  if (note) parts.push(note);
+
+  if (parts.length > 0) {
+    hintEl.textContent = `ℹ️ Info Klub: ${parts.join(' • ')}`;
+    hintEl.style.display = 'block';
+  } else {
+    hintEl.style.display = 'none';
+    hintEl.textContent = '';
+  }
 }
 
 function onPaymentPeriodPartChange() {
@@ -197,8 +273,16 @@ function handleSavePayment(event) {
   const month = (yrPart && moPart) ? `${yrPart}-${moPart}` : (document.getElementById('input-payment-month')?.value || '');
   const date = document.getElementById('input-payment-date').value;
   const amount = parseInt(document.getElementById('input-payment-amount').value, 10) || 0;
-  const method = document.getElementById('input-payment-method').value;
+  const rawMethod = document.getElementById('input-payment-method').value;
+  const customMethod = (document.getElementById('input-payment-method-custom')?.value || '').trim();
+  const method = rawMethod === '__custom__' ? customMethod : rawMethod;
   const note = document.getElementById('input-payment-note').value.trim();
+
+  if (rawMethod === '__custom__' && !customMethod) {
+    showToast("Harap tulis nama bank atau e-wallet lainnya!", "error");
+    document.getElementById('input-payment-method-custom')?.focus();
+    return;
+  }
 
   if (!id || !studentId || !month || !date || amount <= 0) {
     showToast("Harap lengkapi semua data pembayaran dengan benar!", "error");

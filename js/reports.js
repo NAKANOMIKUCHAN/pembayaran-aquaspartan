@@ -132,6 +132,7 @@ function renderDashboardBillingTable(activeStudents, monthPayments) {
 function renderReports() {
   renderRevenueChart();
   renderPackageBreakdown();
+  renderPaymentMethodBreakdown();
   renderMonthlyTransactionsTable();
 }
 
@@ -289,6 +290,43 @@ function renderPackageBreakdown() {
   }).join('');
 }
 
+function renderPaymentMethodBreakdown() {
+  const container = document.getElementById('payment-method-breakdown-list');
+  if (!container) return;
+
+  const esc = typeof escapeHtml === 'function' ? escapeHtml : (v) => String(v == null ? '' : v);
+  const monthPayments = appState.payments.filter(p => p.month === appState.activeMonth);
+  if (monthPayments.length === 0) {
+    container.innerHTML = `<div style="font-size:0.84rem;color:var(--slate-500);padding:8px 0;">Belum ada pemasukan yang tercatat di bulan ${esc(formatMonthLabel(appState.activeMonth))}.</div>`;
+    return;
+  }
+
+  const byMethod = new Map();
+  monthPayments.forEach(p => {
+    const key = String(p.method || 'Tunai').trim() || 'Tunai';
+    const curr = byMethod.get(key) || { count: 0, total: 0 };
+    curr.count += 1;
+    curr.total += Number(p.amount) || 0;
+    byMethod.set(key, curr);
+  });
+
+  const sorted = Array.from(byMethod.entries()).sort((a, b) => b[1].total - a[1].total);
+  container.innerHTML = sorted.map(([methodName, data]) => {
+    const meta = typeof getPaymentMethodMeta === 'function'
+      ? getPaymentMethodMeta(methodName)
+      : { icon: '💳', badgeClass: 'pay-badge-bank' };
+    return `
+      <div class="method-breakdown-item">
+        <div class="method-breakdown-head">
+          <span class="pay-method-badge ${esc(meta.badgeClass)}">${esc(meta.icon)} ${esc(methodName)}</span>
+          <span style="font-size:0.76rem;color:var(--slate-500);">${esc(data.count)} transaksi</span>
+        </div>
+        <div class="method-breakdown-total">${esc(formatRupiah(data.total))}</div>
+      </div>
+    `;
+  }).join('');
+}
+
 function renderMonthlyTransactionsTable() {
   const tbody = document.getElementById('report-monthly-tbody');
   if (!tbody) return;
@@ -309,13 +347,17 @@ function renderMonthlyTransactionsTable() {
   tbody.innerHTML = monthPayments.map((p, idx) => {
     const student = appState.students.find(s => s.id === p.studentId);
     const stuName = student ? (typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name) : p.studentId;
+    const methodText = p.method || 'Tunai';
+    const meta = typeof getPaymentMethodMeta === 'function'
+      ? getPaymentMethodMeta(methodText)
+      : { icon: '💳', badgeClass: 'pay-badge-bank' };
     return `
       <tr>
         <td>${idx + 1}</td>
         <td style="font-weight:700;color:#0284c7;">${esc(p.id)}</td>
         <td>${esc(formatDateIndo(p.date))}</td>
         <td style="font-weight:600;">${esc(stuName)} (${esc(p.studentId)})</td>
-        <td>${esc(p.method)}</td>
+        <td><span class="pay-method-badge ${esc(meta.badgeClass)}">${esc(meta.icon)} ${esc(methodText)}</span></td>
         <td style="font-weight:800;color:var(--emerald-600);">${esc(formatRupiah(p.amount))}</td>
       </tr>
     `;
@@ -378,7 +420,7 @@ function buildMonthlyBillingSheetSpec() {
       { header: 'No. Kuitansi', type: 'text', align: 'center', width: 18 },
       { header: 'Tanggal Bayar', type: 'text', align: 'center', width: 15 },
       { header: 'Nominal Terbayar', type: 'currency', sumTotal: true, width: 18 },
-      { header: 'Metode Bayar', type: 'text', align: 'center', width: 16 }
+      { header: 'Metode Bayar', type: 'text', align: 'center', width: 26 }
     ],
     rows
   };
@@ -417,7 +459,7 @@ function buildPaymentsSheetSpec() {
       { header: 'Bulan Tagihan', type: 'text', align: 'center', width: 15 },
       { header: 'Tanggal Bayar', type: 'text', align: 'center', width: 15 },
       { header: 'Nominal', type: 'currency', sumTotal: true, width: 17 },
-      { header: 'Metode', type: 'text', align: 'center', width: 16 },
+      { header: 'Metode', type: 'text', align: 'center', width: 26 },
       { header: 'Catatan', type: 'text', width: 28 }
     ],
     rows
