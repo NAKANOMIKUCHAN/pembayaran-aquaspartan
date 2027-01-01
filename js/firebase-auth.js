@@ -770,6 +770,7 @@ function unlockAppShell(session, opts = {}) {
     if (typeof initCoachLocalCache === "function") initCoachLocalCache();
     if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
     if (typeof renderAttendance === "function") renderAttendance();
+    if (typeof renderAllCoachScheduleViews === "function") renderAllCoachScheduleViews();
     if (typeof switchTab === "function") switchTab("attendance");
     if (opts.showCoachCheckin && typeof showCoachCheckinConfirmationScreen === "function") {
       showCoachCheckinConfirmationScreen(session, opts.logEntry || null);
@@ -950,6 +951,9 @@ function applyAdminSettingsFromRemote(rawSettings) {
   if (typeof normalizeClubSettingsPaymentAccounts === "function") {
     normalizeClubSettingsPaymentAccounts(mergedSettings);
   }
+  if (typeof normalizeWeeklyCoachSchedule === "function") {
+    mergedSettings.weeklyCoachSchedule = normalizeWeeklyCoachSchedule(rawSettings && rawSettings.weeklyCoachSchedule);
+  }
 
   if (!rawSettings || !rawSettings.poolRestoreVersion) {
     if (typeof restoreOfficialPoolDefaultsToObj === "function") {
@@ -1024,9 +1028,14 @@ async function startFirebaseRealtimeSync() {
           updateCloudStatusPill();
           scheduleAdminUiRefresh();
           const cName = (appState.settings && appState.settings.clubName) || "Aqua Spartan Swimming Club";
-          if (firebaseDb && isFirebaseConnected && cName !== lastMirroredClubName) {
-            lastMirroredClubName = cName;
-            firebaseDb.ref(CLUB_PUBLIC_PATH).set({ clubName: cName, updatedAt: Date.now() }).catch(() => {});
+          const cSchedule = typeof normalizeWeeklyCoachSchedule === "function"
+            ? normalizeWeeklyCoachSchedule(appState.settings && appState.settings.weeklyCoachSchedule)
+            : [];
+          const clubPubPayload = { clubName: cName, weeklyCoachSchedule: cSchedule };
+          const clubPubJson = JSON.stringify(clubPubPayload);
+          if (firebaseDb && isFirebaseConnected && clubPubJson !== lastMirroredClubName) {
+            lastMirroredClubName = clubPubJson;
+            firebaseDb.ref(CLUB_PUBLIC_PATH).set(Object.assign({}, clubPubPayload, { updatedAt: Date.now() })).catch(() => {});
           }
         });
 
@@ -1122,11 +1131,16 @@ async function startFirebaseRealtimeSync() {
         const pub = snap.val() || {};
         appState.settings = {
           clubName: pub.clubName || "Aqua Spartan Swimming Club",
-          logo: typeof getClubLogoSrc === "function" ? getClubLogoSrc() : "assets/logo.png"
+          logo: typeof getClubLogoSrc === "function" ? getClubLogoSrc() : "assets/logo.png",
+          weeklyCoachSchedule: typeof normalizeWeeklyCoachSchedule === "function"
+            ? normalizeWeeklyCoachSchedule(pub.weeklyCoachSchedule)
+            : []
         };
         appState.packages = [];
         appState.payments = [];
+        if (typeof saveCoachLocalCache === "function") saveCoachLocalCache();
         if (typeof applyClubSettingsUI === "function") applyClubSettingsUI();
+        if (typeof renderAllCoachScheduleViews === "function") renderAllCoachScheduleViews();
       }, onCoachDataPermissionError);
 
       db.ref(COACH_ROSTER_PATH).on("value", (snap) => {
@@ -1195,13 +1209,19 @@ function pushStateToFirebase() {
     ? currentLogo
     : "";
 
-  const settingsPayload = Object.assign({}, appState.settings, { logo: storedLogo });
+  const settingsPayload = Object.assign({}, appState.settings, {
+    logo: storedLogo,
+    weeklyCoachSchedule: typeof normalizeWeeklyCoachSchedule === "function"
+      ? normalizeWeeklyCoachSchedule(appState.settings && appState.settings.weeklyCoachSchedule)
+      : []
+  });
   const studentsList = Array.isArray(appState.students) ? appState.students : [];
 
   const payload = {
     settings: settingsPayload,
     clubPublic: {
       clubName: settingsPayload.clubName || "Aqua Spartan Swimming Club",
+      weeklyCoachSchedule: settingsPayload.weeklyCoachSchedule,
       updatedAt: Date.now()
     },
     packages: Array.isArray(appState.packages) ? appState.packages : [],
@@ -1245,7 +1265,12 @@ async function pushProductionStateSnapshot(snapshot) {
     ? currentLogo
     : "";
 
-  const settingsPayload = Object.assign({}, snap.settings || {}, { logo: storedLogo });
+  const settingsPayload = Object.assign({}, snap.settings || {}, {
+    logo: storedLogo,
+    weeklyCoachSchedule: typeof normalizeWeeklyCoachSchedule === "function"
+      ? normalizeWeeklyCoachSchedule(snap.settings && snap.settings.weeklyCoachSchedule)
+      : []
+  });
   const studentsList = Array.isArray(snap.students) ? snap.students : [];
   const packagesList = Array.isArray(snap.packages) ? snap.packages : [];
   const paymentsList = Array.isArray(snap.payments) ? snap.payments : [];
@@ -1255,6 +1280,7 @@ async function pushProductionStateSnapshot(snapshot) {
     settings: settingsPayload,
     clubPublic: {
       clubName: settingsPayload.clubName || "Aqua Spartan Swimming Club",
+      weeklyCoachSchedule: settingsPayload.weeklyCoachSchedule,
       updatedAt: Date.now()
     },
     packages: packagesList,

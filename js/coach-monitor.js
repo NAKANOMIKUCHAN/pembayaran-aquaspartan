@@ -833,6 +833,9 @@ function formatReadableLocationCell(log) {
 }
 
 function renderCoachMonitorPanel() {
+  if (typeof renderMonitorWeeklySchedule === "function") {
+    renderMonitorWeeklySchedule();
+  }
   const dateInput = document.getElementById("monitor-coach-date");
   const tbody = document.getElementById("coach-monitor-tbody");
   if (!tbody) return;

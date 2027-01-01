@@ -710,6 +710,9 @@ function restoreDatabaseJSON(event) {
         if (typeof normalizeClubSettingsPaymentAccounts === "function") {
           normalizeClubSettingsPaymentAccounts(appState.settings);
         }
+        if (typeof normalizeWeeklyCoachSchedule === "function") {
+          appState.settings.weeklyCoachSchedule = normalizeWeeklyCoachSchedule(appState.settings && appState.settings.weeklyCoachSchedule);
+        }
         if (typeof normalizeStudentList === "function") {
           normalizeStudentList(appState.students);
         }
@@ -723,6 +726,9 @@ function restoreDatabaseJSON(event) {
         renderPayments();
         renderAttendance();
         renderReports();
+        if (typeof renderAllCoachScheduleViews === "function") {
+          renderAllCoachScheduleViews();
+        }
         showToast("Database berhasil dipulihkan secara penuh!", "success");
       }
     } catch (err) {
@@ -744,6 +750,9 @@ function resetToDefaultData() {
   if (typeof normalizeClubSettingsPaymentAccounts === "function") {
     normalizeClubSettingsPaymentAccounts(appState.settings);
   }
+  if (typeof normalizeWeeklyCoachSchedule === "function") {
+    appState.settings.weeklyCoachSchedule = normalizeWeeklyCoachSchedule(appState.settings && appState.settings.weeklyCoachSchedule);
+  }
   saveState();
   renderSettings();
   renderDashboard();
@@ -751,5 +760,8 @@ function resetToDefaultData() {
   renderPayments();
   renderAttendance();
   renderReports();
+  if (typeof renderAllCoachScheduleViews === "function") {
+    renderAllCoachScheduleViews();
+  }
   showToast("Data telah direset ke contoh bawaan.", "info");
 }

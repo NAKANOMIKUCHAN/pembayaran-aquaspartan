@@ -45,6 +45,9 @@ function renderDashboard() {
   if (elTarget) elTarget.textContent = `Target: ${formatRupiah(potentialIncome)}`;
 
   renderDashboardBillingTable(activeStudents, monthPayments);
+  if (typeof renderDashboardCoachScheduleSummary === 'function') {
+    renderDashboardCoachScheduleSummary();
+  }
 }
 
 function renderDashboardBillingTable(activeStudents, monthPayments) {

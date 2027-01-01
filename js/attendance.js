@@ -48,6 +48,9 @@ function renderAttendance() {
   const thEl = document.getElementById('att-stat-tidak-hadir');
   if (thEl) thEl.textContent = tidakHadirCount;
 
+  if (typeof renderAttendanceCoachBanner === 'function') renderAttendanceCoachBanner();
+  if (typeof renderAttendanceWeeklySchedule === 'function') renderAttendanceWeeklySchedule();
+
   if (activeStudents.length === 0) {
     container.innerHTML = `
       <div style="grid-column:1/-1;text-align:center;padding:32px;color:var(--slate-500);background:#fff;border-radius:12px;border:1px solid #e2e8f0;">

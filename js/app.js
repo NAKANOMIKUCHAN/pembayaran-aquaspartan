@@ -234,7 +234,8 @@ const DEFAULT_STATE = {
     poolAddress: DEFAULT_OFFICIAL_POOL.poolAddress,
     poolLat: DEFAULT_OFFICIAL_POOL.poolLat,
     poolLng: DEFAULT_OFFICIAL_POOL.poolLng,
-    poolRadiusMeters: DEFAULT_OFFICIAL_POOL.poolRadiusMeters
+    poolRadiusMeters: DEFAULT_OFFICIAL_POOL.poolRadiusMeters,
+    weeklyCoachSchedule: typeof getDefaultWeeklyCoachSchedule === 'function' ? getDefaultWeeklyCoachSchedule() : []
   },
   packages: [
     { name: "Pemula", fee: 300000 },
@@ -282,7 +283,10 @@ function initCoachLocalCache() {
       const parsed = JSON.parse(raw);
       appState.settings = {
         clubName: (parsed.settings && parsed.settings.clubName) || DEFAULT_STATE.settings.clubName,
-        logo: getClubLogoSrc(parsed.settings && parsed.settings.logo)
+        logo: getClubLogoSrc(parsed.settings && parsed.settings.logo),
+        weeklyCoachSchedule: typeof normalizeWeeklyCoachSchedule === 'function'
+          ? normalizeWeeklyCoachSchedule(parsed.settings && parsed.settings.weeklyCoachSchedule)
+          : []
       };
       appState.students = Array.isArray(parsed.students) ? parsed.students : [];
       normalizeStudentList(appState.students);
@@ -293,7 +297,10 @@ function initCoachLocalCache() {
     } else {
       appState.settings = {
         clubName: DEFAULT_STATE.settings.clubName,
-        logo: getClubLogoSrc()
+        logo: getClubLogoSrc(),
+        weeklyCoachSchedule: typeof getDefaultWeeklyCoachSchedule === 'function'
+          ? getDefaultWeeklyCoachSchedule()
+          : []
       };
       appState.students = [];
       appState.attendance = [];
@@ -315,7 +322,7 @@ function resetMemoryStateForLock() {
     localStorage.removeItem(COACH_CACHE_KEY);
     localStorage.removeItem('AQUA_SPARTAN_BULK_ID_ROLLBACK_v1');
   } catch (e) {}
-  ["dashboard-billing-tbody", "students-tbody", "payments-tbody", "report-monthly-tbody", "attendance-cards-container", "coach-monitor-tbody", "coach-notif-history-list", "coach-accounts-list"].forEach(id => {
+  ["dashboard-billing-tbody", "students-tbody", "payments-tbody", "report-monthly-tbody", "attendance-cards-container", "coach-monitor-tbody", "coach-notif-history-list", "coach-accounts-list", "coach-schedule-grid", "attendance-weekly-schedule-grid", "monitor-weekly-schedule-grid", "attendance-selected-day-coaches"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = "";
   });
@@ -342,6 +349,9 @@ function initStorage() {
       if (typeof normalizeClubSettingsPaymentAccounts === 'function') {
         normalizeClubSettingsPaymentAccounts(appState.settings);
       }
+      if (typeof normalizeWeeklyCoachSchedule === 'function') {
+        appState.settings.weeklyCoachSchedule = normalizeWeeklyCoachSchedule(appState.settings.weeklyCoachSchedule);
+      }
       if (!appState.settings.poolRestoreVersion) {
         restoreOfficialPoolDefaultsToObj(appState.settings);
       } else {
@@ -361,6 +371,9 @@ function initStorage() {
     } else {
       if (typeof normalizeClubSettingsPaymentAccounts === 'function') {
         normalizeClubSettingsPaymentAccounts(appState.settings);
+      }
+      if (typeof normalizeWeeklyCoachSchedule === 'function') {
+        appState.settings.weeklyCoachSchedule = normalizeWeeklyCoachSchedule(appState.settings.weeklyCoachSchedule);
       }
       saveLocalOnlyState();
     }
@@ -404,6 +417,7 @@ function updateStorageStatusIndicator(saved) {
 function renderAllViews(options = {}) {
   if (typeof isAdminRole === "function" && !isAdminRole()) {
     if (typeof renderAttendance === "function") renderAttendance();
+    if (typeof renderAllCoachScheduleViews === "function") renderAllCoachScheduleViews();
     return;
   }
   renderDashboard();
@@ -416,6 +430,9 @@ function renderAllViews(options = {}) {
   }
   if (typeof renderCoachMonitorPanel === "function") {
     renderCoachMonitorPanel();
+  }
+  if (typeof renderAllCoachScheduleViews === "function") {
+    renderAllCoachScheduleViews();
   }
 }
 
@@ -779,7 +796,7 @@ function updateMobileNavLabel(tabId, targetBtn) {
 }
 
 function switchTab(tabId) {
-  if (typeof isAdminRole === "function" && !isAdminRole() && tabId !== "attendance") {
+  if (typeof isAdminRole === "function" && !isAdminRole() && tabId !== "attendance" && tabId !== "coach-schedule") {
     tabId = "attendance";
   }
 
@@ -799,6 +816,7 @@ function switchTab(tabId) {
   if (tabId === 'students') renderStudents();
   if (tabId === 'payments') renderPayments();
   if (tabId === 'attendance') renderAttendance();
+  if (tabId === 'coach-schedule' && typeof renderCoachSchedulePage === 'function') renderCoachSchedulePage();
   if (tabId === 'coach-monitor' && typeof renderCoachMonitorPanel === 'function') renderCoachMonitorPanel();
   if (tabId === 'reports') renderReports();
   if (tabId === 'settings') renderSettings();

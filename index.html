@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=38" />
+  <link rel="stylesheet" href="css/app.css?v=39" />
 </head>
 <body class="auth-locked">
 
@@ -161,7 +161,7 @@
           <span id="mobile-active-tab-icon" class="mobile-nav-current-icon">📊</span>
           <span id="mobile-active-tab-label" class="mobile-nav-current-label">Dashboard</span>
         </div>
-        <button type="button" id="mobile-nav-toggle-btn" class="mobile-nav-toggle admin-only" onclick="toggleMobileNavMenu()" aria-expanded="false" aria-controls="nav-tabs-menu">
+        <button type="button" id="mobile-nav-toggle-btn" class="mobile-nav-toggle" onclick="toggleMobileNavMenu()" aria-expanded="false" aria-controls="nav-tabs-menu">
           <span class="hamburger-lines" aria-hidden="true"><span></span><span></span><span></span></span>
           <span>Menu</span>
         </button>
@@ -182,6 +182,10 @@
         <button class="nav-tab-btn" data-tab="attendance" onclick="switchTab('attendance')">
           <span class="tab-icon">📅</span>
           <span>Absensi Latihan</span>
+        </button>
+        <button class="nav-tab-btn" data-tab="coach-schedule" onclick="switchTab('coach-schedule')">
+          <span class="tab-icon">🗓️</span>
+          <span>Jadwal Pelatih</span>
         </button>
         <button class="nav-tab-btn admin-only" data-tab="coach-monitor" onclick="switchTab('coach-monitor')">
           <span class="tab-icon">👮</span>
@@ -362,6 +366,17 @@
         </div>
         <button type="button" class="btn btn-sm btn-outline" onclick="switchTab('coach-monitor')">
           📋 Lihat Log, Lokasi &amp; Kirim Pengingat Absen →
+        </button>
+      </div>
+
+      <!-- Coach Weekly Schedule Today Strip -->
+      <div class="dash-coach-strip dash-coach-schedule-strip admin-only">
+        <div style="flex:1;min-width:220px;">
+          <strong style="color:var(--navy-950);">🗓️ Jadwal Pelatih Hari Ini (<span id="dash-coach-schedule-today-title" style="color:#0284c7;">-</span>)</strong>
+          <div id="dash-coach-schedule-today-names" style="font-size:0.78rem;color:var(--slate-600);margin-top:3px;line-height:1.45;">Memuat jadwal pelatih...</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline" onclick="switchTab('coach-schedule')">
+          🗓️ Lihat Jadwal Senin–Minggu →
         </button>
       </div>
 
@@ -592,8 +607,92 @@
           </div>
         </div>
 
+        <!-- Selected Date Scheduled Coaches Strip -->
+        <div id="attendance-selected-day-coaches" class="cs-att-banner">
+          <!-- Rendered via JS -->
+        </div>
+
         <!-- Attendance Cards Grid -->
         <div id="attendance-cards-container" class="attendance-grid">
+          <!-- Rendered via JS -->
+        </div>
+      </div>
+
+      <!-- Full Weekly Schedule (Senin - Minggu) inside Attendance Tab -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>🗓️ Jadwal Pelatih Mingguan (Senin – Minggu)</h2>
+            <p>Pembagian nama pelatih per kelas dari Hari Senin sampai Hari Minggu (Minggu Pagi &amp; Minggu Sore).</p>
+          </div>
+          <div class="card-header-actions">
+            <button type="button" class="btn btn-sm btn-outline" onclick="switchTab('coach-schedule')">
+              🔍 Cari / Filter Jadwal →
+            </button>
+          </div>
+        </div>
+        <div id="attendance-weekly-schedule-grid" class="cs-schedule-grid">
+          <!-- Rendered via JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         TAB 4A: JADWAL PELATIH MINGGUAN (SENIN - MINGGU)
+         ====================================================================== -->
+    <section id="tab-coach-schedule" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>🗓️ Jadwal Pelatih Mingguan (Senin – Minggu)</h2>
+            <p>Daftar lengkap nama pelatih di setiap hari dari Hari Senin sampai Hari Minggu (termasuk Minggu Pagi &amp; Minggu Sore).</p>
+          </div>
+          <div class="card-header-actions admin-only">
+            <button type="button" class="btn btn-outline" onclick="exportCoachScheduleExcel()">
+              📊 Export Excel
+            </button>
+            <button type="button" class="btn btn-outline" onclick="resetWeeklyCoachScheduleToDefault()">
+              🔄 Reset Default
+            </button>
+          </div>
+        </div>
+
+        <!-- Today's Scheduled Coaches Highlight -->
+        <div class="cs-today-summary-box">
+          <div style="font-size:0.8rem;font-weight:800;color:#0369a1;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.4px;">
+            ⭐ Pelatih Bertugas Hari Ini
+          </div>
+          <div id="coach-schedule-today-banner" style="font-size:0.84rem;color:var(--navy-950);line-height:1.55;">
+            <!-- Rendered via JS -->
+          </div>
+        </div>
+
+        <!-- Search & Filter Toolbar -->
+        <div class="toolbar" style="margin-bottom:12px;">
+          <div class="toolbar-search">
+            <span class="search-icon">🔍</span>
+            <input type="text" id="coach-schedule-search" placeholder="Cari nama pelatih atau kelas (contoh: Kak Indra, Dasar, Pro 1, Kelas Master)..." oninput="onCoachScheduleSearchInput(this.value)" />
+          </div>
+          <button type="button" class="btn btn-sm btn-outline" onclick="resetCoachScheduleFilters()">
+            🔄 Reset Filter
+          </button>
+        </div>
+
+        <!-- Day Filter Chips -->
+        <div id="coach-schedule-day-filters" class="cs-chip-row">
+          <!-- Rendered via JS -->
+        </div>
+
+        <!-- Coach Quick-Filter Chips -->
+        <div class="cs-coach-chips-wrap">
+          <span class="cs-coach-chips-label">Filter Nama Pelatih:</span>
+          <div id="coach-schedule-coach-chips" class="cs-chip-row" style="margin-bottom:0;">
+            <!-- Rendered via JS -->
+          </div>
+        </div>
+
+        <!-- Monday - Sunday Schedule Cards Grid -->
+        <div id="coach-schedule-grid" class="cs-schedule-grid">
           <!-- Rendered via JS -->
         </div>
       </div>
@@ -627,6 +726,27 @@
             <div class="stat-value" id="stat-coach-att-status">Belum Ada Absen</div>
             <div class="stat-hint">Berdasarkan catatan absen tanggal ini</div>
           </div>
+        </div>
+      </div>
+
+      <!-- Weekly Coach Schedule Card in Coach Monitor -->
+      <div class="card" id="monitor-weekly-schedule-card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2>🗓️ Jadwal Pelatih Mingguan (Senin – Minggu)</h2>
+            <p>Jadwal resmi pelatih bertugas dari Hari Senin sampai Hari Minggu (klik <strong>✏️ Edit</strong> pada hari tertentu untuk mengubah daftar pelatih).</p>
+          </div>
+          <div class="card-header-actions">
+            <button type="button" class="btn btn-sm btn-outline" onclick="exportCoachScheduleExcel()">
+              📊 Export Excel
+            </button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="resetWeeklyCoachScheduleToDefault()">
+              🔄 Reset Default
+            </button>
+          </div>
+        </div>
+        <div id="monitor-weekly-schedule-grid" class="cs-schedule-grid">
+          <!-- Rendered via JS -->
         </div>
       </div>
 
@@ -1685,28 +1805,64 @@
     </div>
   </div>
 
+  <!-- ========================================================================
+       MODAL 10: EDIT JADWAL PELATIH HARIAN (ADMIN)
+       ======================================================================== -->
+  <div id="coach-schedule-edit-modal" class="modal-backdrop">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 id="cs-edit-modal-title">✏️ Edit Jadwal Pelatih</h3>
+        <button class="modal-close-btn" onclick="closeModal('coach-schedule-edit-modal')">✕</button>
+      </div>
+      <form id="coach-schedule-edit-form" onsubmit="handleSaveCoachScheduleDay(event)">
+        <div class="modal-body">
+          <div class="form-group" style="margin-bottom:14px;">
+            <label class="form-label" for="cs-edit-day-title">Judul Hari / Sesi</label>
+            <input type="text" id="cs-edit-day-title" class="input-control" required />
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
+            <strong style="font-size:0.86rem;color:var(--navy-900);">Daftar Kelas &amp; Nama Pelatih:</strong>
+            <button type="button" class="btn btn-sm btn-outline" onclick="addCoachScheduleEditorRow()">
+              ➕ Tambah Kelas / Kelompok
+            </button>
+          </div>
+
+          <div id="cs-edit-rows-container" class="cs-editor-rows">
+            <!-- Rendered via JS -->
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('coach-schedule-edit-modal')">Batal</button>
+          <button type="submit" class="btn btn-primary">💾 Simpan Jadwal Hari Ini</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container"></div>
 
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=38"></script>
-  <script src="js/signature-data.js?v=38"></script>
-  <script src="js/web-filter.js?v=38"></script>
-  <script src="js/firebase-auth.js?v=38"></script>
-  <script src="js/maintenance.js?v=38"></script>
-  <script src="js/coach-monitor.js?v=38"></script>
-  <script src="js/payment-methods.js?v=38"></script>
-  <script src="js/app.js?v=38"></script>
-  <script src="js/students.js?v=38"></script>
-  <script src="js/payments.js?v=38"></script>
-  <script src="js/attendance.js?v=38"></script>
-  <script src="js/excel-export.js?v=38"></script>
-  <script src="js/reports.js?v=38"></script>
-  <script src="js/receipt-card.js?v=38"></script>
-  <script src="js/whatsapp.js?v=38"></script>
-  <script src="js/settings.js?v=38"></script>
+  <script src="js/logo-data.js?v=39"></script>
+  <script src="js/signature-data.js?v=39"></script>
+  <script src="js/web-filter.js?v=39"></script>
+  <script src="js/coach-schedule.js?v=39"></script>
+  <script src="js/firebase-auth.js?v=39"></script>
+  <script src="js/maintenance.js?v=39"></script>
+  <script src="js/coach-monitor.js?v=39"></script>
+  <script src="js/payment-methods.js?v=39"></script>
+  <script src="js/app.js?v=39"></script>
+  <script src="js/students.js?v=39"></script>
+  <script src="js/payments.js?v=39"></script>
+  <script src="js/attendance.js?v=39"></script>
+  <script src="js/excel-export.js?v=39"></script>
+  <script src="js/reports.js?v=39"></script>
+  <script src="js/receipt-card.js?v=39"></script>
+  <script src="js/whatsapp.js?v=39"></script>
+  <script src="js/settings.js?v=39"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
