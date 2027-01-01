@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="css/app.css?v=39" />
+  <link rel="stylesheet" href="css/app.css?v=40" />
 </head>
 <body class="auth-locked">
 
@@ -1384,7 +1384,10 @@
             </div>
             <div class="form-group">
               <label class="form-label">Jadwal Latihan</label>
-              <input type="text" id="input-student-schedule" class="input-control" placeholder="Contoh: Selasa & Kamis 16.00" onblur="if(typeof formatIndonesianSchedule==='function')this.value=formatIndonesianSchedule(this.value)" />
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input type="text" id="input-student-schedule" class="input-control" style="flex:1;" placeholder="Contoh: Selasa & Kamis 16.00" onblur="if(typeof formatIndonesianSchedule==='function')this.value=formatIndonesianSchedule(this.value)" />
+                <button type="button" class="btn btn-sm btn-outline" onclick="if(typeof syncStudentModalCheckedClassesToScheduleText==='function')syncStudentModalCheckedClassesToScheduleText()" title="Isi teks jadwal otomatis dari kelas yang dicentang di bawah">✨ Isi Otomatis</button>
+              </div>
             </div>
             <div class="form-group">
               <label class="form-label">Tarif SPP Bulanan (Rp) *</label>
@@ -1397,6 +1400,13 @@
                 <option value="Cuti">Cuti</option>
                 <option value="Nonaktif">Nonaktif</option>
               </select>
+            </div>
+            <div class="form-group col-span-2">
+              <label class="form-label">🗓️ Penempatan Kelas Harian (Maks. 8 Murid per Kelas)</label>
+              <div class="form-hint" style="margin-bottom:6px;">Pilih hari &amp; kelas untuk murid ini. Jika kelas sudah 8/8 murid, akan muncul keterangan <strong>Kelas ini sudah penuh</strong> dan terkunci.</div>
+              <div id="student-modal-class-placement" class="cs-placement-grid">
+                <!-- Rendered via JS -->
+              </div>
             </div>
             <div class="form-group col-span-2">
               <label class="form-label">Catatan Tambahan (Kesehatan / Level / Target)</label>
@@ -1840,29 +1850,80 @@
     </div>
   </div>
 
+  <!-- ========================================================================
+       MODAL 11: KELOLA MURID PER KELAS (BATAS MAKS 8 MURID)
+       ======================================================================== -->
+  <div id="coach-class-students-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="ccs-modal-title">👥 Murid Kelas</h3>
+        <button class="modal-close-btn" onclick="closeModal('coach-class-students-modal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+          <div id="ccs-modal-subtitle" style="font-size:0.82rem;color:var(--slate-600);font-weight:600;">Pelatih: - • Batas Maksimal: 8 Murid</div>
+          <span id="ccs-count-badge" class="badge badge-paid">0/8 Murid</span>
+        </div>
+
+        <div style="width:100%;height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin-bottom:14px;">
+          <div id="ccs-capacity-bar" style="width:0%;height:100%;background:linear-gradient(90deg, #0284c7, #10b981);transition:width 0.3s ease;"></div>
+        </div>
+
+        <div id="ccs-full-alert" class="cs-class-full-alert" style="display:none;margin-bottom:14px;" role="alert">
+          🚫 Kelas ini sudah penuh (8/8 murid).
+        </div>
+
+        <div class="cs-ccs-add-box">
+          <label class="form-label" for="ccs-student-select">Tambah dari Data Murid Terdaftar:</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <select id="ccs-student-select" class="select-control" style="flex:1;min-width:200px;"></select>
+            <button type="button" id="ccs-add-selected-btn" class="btn btn-primary" onclick="handleAddSelectedStudentToClass()">
+              ➕ Masukkan Murid
+            </button>
+          </div>
+
+          <form onsubmit="handleAddManualStudentToClass(event)" style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input type="text" id="ccs-manual-student-name" class="input-control" style="flex:1;min-width:180px;" placeholder="Atau ketik nama murid langsung..." />
+            <button type="submit" id="ccs-add-manual-btn" class="btn btn-outline">
+              ➕ Tambah
+            </button>
+          </form>
+        </div>
+
+        <div style="font-size:0.84rem;font-weight:700;color:var(--navy-900);margin:14px 0 8px;">Daftar Murid di Kelas Ini (Maks. 8):</div>
+        <div id="ccs-enrolled-list" class="cs-enrolled-list">
+          <!-- Rendered via JS -->
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" onclick="closeModal('coach-class-students-modal')">Tutup</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container"></div>
 
   <!-- ========================================================================
        JAVASCRIPT MODULES
        ======================================================================== -->
-  <script src="js/logo-data.js?v=39"></script>
-  <script src="js/signature-data.js?v=39"></script>
-  <script src="js/web-filter.js?v=39"></script>
-  <script src="js/coach-schedule.js?v=39"></script>
-  <script src="js/firebase-auth.js?v=39"></script>
-  <script src="js/maintenance.js?v=39"></script>
-  <script src="js/coach-monitor.js?v=39"></script>
-  <script src="js/payment-methods.js?v=39"></script>
-  <script src="js/app.js?v=39"></script>
-  <script src="js/students.js?v=39"></script>
-  <script src="js/payments.js?v=39"></script>
-  <script src="js/attendance.js?v=39"></script>
-  <script src="js/excel-export.js?v=39"></script>
-  <script src="js/reports.js?v=39"></script>
-  <script src="js/receipt-card.js?v=39"></script>
-  <script src="js/whatsapp.js?v=39"></script>
-  <script src="js/settings.js?v=39"></script>
+  <script src="js/logo-data.js?v=40"></script>
+  <script src="js/signature-data.js?v=40"></script>
+  <script src="js/web-filter.js?v=40"></script>
+  <script src="js/coach-schedule.js?v=40"></script>
+  <script src="js/firebase-auth.js?v=40"></script>
+  <script src="js/maintenance.js?v=40"></script>
+  <script src="js/coach-monitor.js?v=40"></script>
+  <script src="js/payment-methods.js?v=40"></script>
+  <script src="js/app.js?v=40"></script>
+  <script src="js/students.js?v=40"></script>
+  <script src="js/payments.js?v=40"></script>
+  <script src="js/attendance.js?v=40"></script>
+  <script src="js/excel-export.js?v=40"></script>
+  <script src="js/reports.js?v=40"></script>
+  <script src="js/receipt-card.js?v=40"></script>
+  <script src="js/whatsapp.js?v=40"></script>
+  <script src="js/settings.js?v=40"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

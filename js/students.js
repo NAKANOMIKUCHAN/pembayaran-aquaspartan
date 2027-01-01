@@ -49,6 +49,12 @@ function renderStudents() {
     const isPaid = isStudentPaidForMonth(s.id, appState.activeMonth);
     const escId = escapeStudentHtml(s.id);
     const statusBadgeClass = s.status === 'Aktif' ? 'badge-active' : s.status === 'Cuti' ? 'badge-leave' : 'badge-inactive';
+    const enrolledSlots = typeof getStudentEnrolledSlotsSummary === 'function'
+      ? getStudentEnrolledSlotsSummary(s.id, s.name)
+      : [];
+    const slotPillsHtml = enrolledSlots.length > 0
+      ? `<div class="cs-student-table-slots">${enrolledSlots.map(sl => `<span class="cs-student-slot-pill">${escapeStudentHtml(sl.dayName)}: ${escapeStudentHtml(sl.className)}</span>`).join('')}</div>`
+      : '';
 
     return `
       <tr>
@@ -71,6 +77,7 @@ function renderStudents() {
         <td>
           <span class="badge badge-package">${escapeStudentHtml(s.pkg)}</span>
           <div style="font-size:0.75rem;color:var(--slate-500);margin-top:4px;">${escapeStudentHtml(displaySchedule)}</div>
+          ${slotPillsHtml}
         </td>
         <td style="font-weight:700;color:var(--navy-900);">${escapeStudentHtml(formatRupiah(s.fee))}</td>
         <td>
@@ -135,6 +142,10 @@ function openAddStudentModal() {
     onPackageChange();
   }
 
+  if (typeof renderStudentModalClassPlacementSelector === 'function') {
+    renderStudentModalClassPlacementSelector('', '');
+  }
+
   openModal('student-modal');
 }
 
@@ -157,6 +168,10 @@ function openEditStudentModal(studentId) {
   document.getElementById('input-student-fee').value = student.fee;
   document.getElementById('input-student-status').value = student.status || 'Aktif';
   document.getElementById('input-student-notes').value = student.notes || '';
+
+  if (typeof renderStudentModalClassPlacementSelector === 'function') {
+    renderStudentModalClassPlacementSelector(student.id, student.name);
+  }
 
   openModal('student-modal');
 }
@@ -218,6 +233,13 @@ function handleSaveStudent(event) {
       showToast(`ID Murid ${id} sudah digunakan! Harap ganti dengan ID lain.`, "error");
       return;
     }
+    if (typeof syncStudentPlacementFromModal === 'function') {
+      const placementRes = syncStudentPlacementFromModal(id, name, editId);
+      if (!placementRes.ok) {
+        showToast(placementRes.error || "Kelas ini sudah penuh!", "error");
+        return;
+      }
+    }
     // Update existing student
     const idx = appState.students.findIndex(s => s.id === editId);
     if (idx !== -1) {
@@ -249,6 +271,13 @@ function handleSaveStudent(event) {
       showToast(`ID Murid ${id} sudah digunakan! Harap ganti dengan ID lain.`, "error");
       return;
     }
+    if (typeof syncStudentPlacementFromModal === 'function') {
+      const placementRes = syncStudentPlacementFromModal(id, name, '');
+      if (!placementRes.ok) {
+        showToast(placementRes.error || "Kelas ini sudah penuh!", "error");
+        return;
+      }
+    }
     // Add new student
     appState.students.push({
       id, name, gender, birthDate, age, parent, phone, pkg, schedule, fee, status, notes
@@ -266,6 +295,7 @@ function handleSaveStudent(event) {
   renderPayments();
   if (typeof renderAttendance === 'function') renderAttendance();
   if (typeof renderReports === 'function') renderReports();
+  if (typeof renderAllCoachScheduleViews === 'function') renderAllCoachScheduleViews();
 }
 
 function confirmDeleteStudent(studentId) {
@@ -276,6 +306,9 @@ function confirmDeleteStudent(studentId) {
   const displayName = typeof formatIndonesianProperName === 'function' ? formatIndonesianProperName(student.name) : student.name;
   if (confirm(`Apakah Anda yakin ingin menghapus murid "${displayName}" (${student.id})?\nCatatan: Semua data riwayat pembayaran murid ini tetap tersimpan.`)) {
     appState.students = appState.students.filter(s => s.id !== studentId);
+    if (typeof removeStudentFromAllScheduleClasses === 'function') {
+      removeStudentFromAllScheduleClasses(studentId);
+    }
     saveState();
     showToast(`Murid ${displayName} telah dihapus.`, "info");
     renderStudents();
@@ -283,6 +316,7 @@ function confirmDeleteStudent(studentId) {
     renderPayments();
     if (typeof renderAttendance === 'function') renderAttendance();
     if (typeof renderReports === 'function') renderReports();
+    if (typeof renderAllCoachScheduleViews === 'function') renderAllCoachScheduleViews();
   }
 }
 
@@ -644,6 +678,20 @@ function applyStudentIdRemapping(stateObj, idPairs) {
     });
   }
 
+  if (stateObj.settings && Array.isArray(stateObj.settings.weeklyCoachSchedule)) {
+    stateObj.settings.weeklyCoachSchedule.forEach(day => {
+      if (!day || !Array.isArray(day.groups)) return;
+      day.groups.forEach(g => {
+        if (!g || !Array.isArray(g.students)) return;
+        g.students.forEach(item => {
+          if (item && typeof item === 'object' && item.studentId && Object.prototype.hasOwnProperty.call(idMap, item.studentId)) {
+            item.studentId = idMap[item.studentId];
+          }
+        });
+      });
+    });
+  }
+
   if (typeof sortStudentsByIdAsc === 'function') {
     sortStudentsByIdAsc(stateObj.students);
   }
@@ -656,6 +704,7 @@ function refreshAllViewsAfterBulkId() {
   renderPayments();
   if (typeof renderAttendance === 'function') renderAttendance();
   if (typeof renderReports === 'function') renderReports();
+  if (typeof renderAllCoachScheduleViews === 'function') renderAllCoachScheduleViews();
 }
 
 function applyBulkStudentIds() {

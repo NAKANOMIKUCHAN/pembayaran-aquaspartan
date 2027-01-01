@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aqua-spartan-cache-v39';
+const CACHE_NAME = 'aqua-spartan-cache-v40';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
